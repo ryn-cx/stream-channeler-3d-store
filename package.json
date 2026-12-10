@@ -23,8 +23,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "lucide-react": "^1.21.0",
-    "three": "^0.186.0"
+    "lucide-react": "^1.87.0",
+    "three": "^0.187.0"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.101.2",
@@ -32,17 +32,17 @@
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.1",
+    "@biomejs/biome": "^2.6.10",
     "@tailwindcss/vite": "^4.3.1",
     "@tanstack/react-query": "^5.101.2",
-    "@types/react": "^19.2.17",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.3",
-    "@types/three": "^0.186.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react-swc": "^4.3.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tailwindcss": "^4.2.1",
-    "typescript": "^5.9.3",
-    "vite": "^8.1.0"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }

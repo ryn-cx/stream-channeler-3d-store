@@ -1,21 +1,61 @@
 // TODO: Validate
 import * as THREE from "three"
+import {
+  abs,
+  float,
+  hash,
+  instanceIndex,
+  max,
+  mod,
+  positionGeometry,
+  select,
+  texture,
+  uniform,
+  uv,
+  vec3,
+  vec4,
+} from "three/tsl"
+import {
+  LineBasicNodeMaterial,
+  MeshBasicNodeMaterial,
+  type Node,
+} from "three/webgpu"
 import { createRippleTexture } from "./caseTexture"
 
+const maximumDrops = 20000
+// Each drop's ripple lives for about a tenth of its fall cycle, so 5,000
+// splashing drops keep about 500 ripples on screen, the old ring buffer size.
+const maximumSplashingDrops = 5000
+const spawnHeight = 26
+const streakLength = 0.7
+const roofHeight = 3.3
+const rippleSeconds = 1 / 2.6
+// The cycle counter wraps at this many cycles so the hash seeds stay below
+// 2^24, where floats stop holding whole numbers exactly.
+const cyclesBeforeRepeat = 251
+
 // TODO: Validate
+/**
+ * Rain streaks and splash ripples over the lot, animated entirely on the GPU.
+ * Every drop falls from the spawn height to the ground or a roof, then waits
+ * long enough for its ripple to fade before it starts again at a new random
+ * spot. The CPU only advances one cycle counter each frame.
+ *
+ * TODO: Warning: This docstring was AI generated.
+ */
 export class Rain {
-  private rain: THREE.LineSegments | null = null
-  private splashes: THREE.InstancedMesh | null = null
-  private ripples: Array<{ x: number; y: number; z: number; age: number }> = []
-  private rippleCursor = 0
-  private rainSpeed = 8
-  private rainSpanX: number
-  private rainSpanZ: number
-  private rainCenterZ: number
-  private rainRoofX: number
-  private rainRoofZ: number
-  readonly tvRoomRainRoof = new THREE.Box2()
-  private rainDropPoint = new THREE.Vector2()
+  readonly tvRoomRainRoof = new THREE.Box2(
+    new THREE.Vector2(),
+    new THREE.Vector2(),
+  )
+  private rain: THREE.LineSegments
+  private splashes: THREE.Mesh
+  private splashGeometry: THREE.InstancedBufferGeometry
+  private rainSpeed = uniform(8)
+  // How far a drop travels in one cycle: its fall plus enough extra distance
+  // at the current speed for its ripple to fade before the drop restarts.
+  private cycleDistance = uniform(spawnHeight + rippleSeconds * 8)
+  private rainCycles = uniform(0)
 
   // TODO: Validate
   constructor(
@@ -26,72 +66,117 @@ export class Rain {
     rainRoofX: number,
     rainRoofZ: number,
   ) {
-    this.rainSpanX = rainSpanX
-    this.rainSpanZ = rainSpanZ
-    this.rainCenterZ = rainCenterZ
-    this.rainRoofX = rainRoofX
-    this.rainRoofZ = rainRoofZ
-    const streaks = new Float32Array(20000 * 6)
-    for (let drop = 0; drop < 20000; drop++) {
-      this.seedDrop(streaks, drop * 6, Math.random() * 26)
+    // The uniforms hold the box's own vectors, so setting the TV room roof
+    // later moves the sheltered area without rebuilding the materials.
+    const tvRoomMin = uniform(this.tvRoomRainRoof.min)
+    const tvRoomMax = uniform(this.tvRoomRainRoof.max)
+    // TODO: Validate
+    /**
+     * Return the nodes describing where a drop is in its current cycle: its
+     * spot, the height it lands at, how far it has fallen, and how far it
+     * falls before landing.
+     *
+     * TODO: Warning: This docstring was AI generated.
+     */
+    const dropState = (dropIndex: Node<"float">) => {
+      const cyclePosition = this.rainCycles.add(hash(dropIndex.mul(7)))
+      const cycleSeed = dropIndex
+        .mul(2)
+        .add(mod(cyclePosition.floor(), cyclesBeforeRepeat).mul(40009))
+      const x = hash(cycleSeed).sub(0.5).mul(rainSpanX)
+      const z = hash(cycleSeed.add(1)).sub(0.5).mul(rainSpanZ).add(rainCenterZ)
+      const underStoreRoof = abs(x)
+        .lessThan(rainRoofX)
+        .and(z.lessThan(rainRoofZ))
+      const underTvRoomRoof = x
+        .greaterThan(tvRoomMin.x)
+        .and(x.lessThan(tvRoomMax.x))
+        .and(z.greaterThan(tvRoomMin.y))
+        .and(z.lessThan(tvRoomMax.y))
+      const landingHeight = select(
+        underStoreRoof.or(underTvRoomRoof),
+        float(roofHeight),
+        float(0),
+      )
+      return {
+        x,
+        z,
+        landingHeight,
+        fallen: cyclePosition.fract().mul(this.cycleDistance),
+        landingDistance: float(spawnHeight - streakLength).sub(landingHeight),
+      }
+    }
+
+    // Each streak vertex stores its drop index in x and 0 for the top end or 1
+    // for the bottom end in y. The shader computes the real position.
+    const streakVertices = new Float32Array(maximumDrops * 6)
+    for (let drop = 0; drop < maximumDrops; drop++) {
+      streakVertices[drop * 6] = drop
+      streakVertices[drop * 6 + 3] = drop
+      streakVertices[drop * 6 + 4] = 1
     }
     const rainGeometry = new THREE.BufferGeometry()
-    rainGeometry.setAttribute("position", new THREE.BufferAttribute(streaks, 3))
-    rainGeometry.setDrawRange(0, 0)
-    this.rain = new THREE.LineSegments(
-      rainGeometry,
-      new THREE.LineBasicMaterial({
-        color: 0xc4dcff,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-        fog: false,
-      }),
+    rainGeometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(streakVertices, 3),
     )
+    rainGeometry.setDrawRange(0, 0)
+    const streak = dropState(positionGeometry.x)
+    const streakY = float(spawnHeight)
+      .sub(streak.fallen)
+      .sub(positionGeometry.y.mul(streakLength))
+    const rainMaterial = new LineBasicNodeMaterial({
+      color: 0xc4dcff,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      fog: false,
+    })
+    // A landed drop is moved below the ground until its next cycle starts.
+    rainMaterial.positionNode = vec3(
+      streak.x,
+      select(streak.fallen.greaterThan(streak.landingDistance), -100, streakY),
+      streak.z,
+    )
+    this.rain = new THREE.LineSegments(rainGeometry, rainMaterial)
     this.rain.frustumCulled = false
     scene.add(this.rain)
 
-    for (let ripple = 0; ripple < 500; ripple++) {
-      this.ripples.push({ x: 0, y: 0, z: 0, age: 1 })
-    }
-    this.splashes = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        map: createRippleTexture(),
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-      }),
-      500,
+    const splashPlane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+    this.splashGeometry = new THREE.InstancedBufferGeometry()
+    this.splashGeometry.setIndex(splashPlane.getIndex())
+    this.splashGeometry.setAttribute(
+      "position",
+      splashPlane.getAttribute("position"),
     )
-    const resting = new THREE.Matrix4()
-    const unlit = new THREE.Color(0, 0, 0)
-    for (let ripple = 0; ripple < 500; ripple++) {
-      this.splashes.setMatrixAt(ripple, resting)
-      this.splashes.setColorAt(ripple, unlit)
-    }
+    this.splashGeometry.setAttribute("uv", splashPlane.getAttribute("uv"))
+    this.splashGeometry.instanceCount = 0
+    const splash = dropState(float(instanceIndex))
+    const splashRippleAge = splash.fallen
+      .sub(splash.landingDistance)
+      .div(max(this.rainSpeed, 0.001))
+      .div(rippleSeconds)
+    const rippling = splashRippleAge
+      .greaterThanEqual(0)
+      .and(splashRippleAge.lessThan(1))
+    const spread = select(rippling, splashRippleAge.mul(0.75).add(0.12), 0)
+    const splashMaterial = new MeshBasicNodeMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+    splashMaterial.positionNode = positionGeometry
+      .mul(vec3(spread, 1, spread))
+      .add(vec3(splash.x, splash.landingHeight.add(0.02), splash.z))
+    const ripple = texture(createRippleTexture(), uv())
+    splashMaterial.colorNode = vec4(
+      ripple.rgb.mul(float(1).sub(splashRippleAge).mul(0.7)),
+      ripple.a,
+    )
+    this.splashes = new THREE.Mesh(this.splashGeometry, splashMaterial)
     this.splashes.frustumCulled = false
-    this.splashes.count = 0
     scene.add(this.splashes)
-  }
-
-  // TODO: Validate
-  /**
-   * Place a rain streak at a random spot over the lot starting at the given
-   * height.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private seedDrop(streaks: Float32Array, offset: number, top: number) {
-    const x = (Math.random() - 0.5) * this.rainSpanX
-    const z = (Math.random() - 0.5) * this.rainSpanZ + this.rainCenterZ
-    streaks[offset] = x
-    streaks[offset + 1] = top
-    streaks[offset + 2] = z
-    streaks[offset + 3] = x
-    streaks[offset + 4] = top - 0.7
-    streaks[offset + 5] = z
   }
 
   // TODO: Validate
@@ -101,88 +186,30 @@ export class Rain {
    * TODO: Warning: This docstring was AI generated.
    */
   setRain(drops: number, speed: number) {
-    this.rainSpeed = speed
-    this.rain?.geometry.setDrawRange(0, Math.round(drops) * 2)
+    const shownDrops = Math.min(Math.round(drops), maximumDrops)
+    this.rainSpeed.value = speed
+    this.cycleDistance.value = spawnHeight + rippleSeconds * speed
+    this.rain.geometry.setDrawRange(0, shownDrops * 2)
+    this.splashGeometry.instanceCount = Math.min(
+      shownDrops,
+      maximumSplashingDrops,
+    )
   }
 
   // TODO: Validate
   /**
-   * Move rain streaks down, splashing and respawning the ones that reach the
-   * ground or the roof, and grow the splash ripples.
+   * Advance every drop by the distance the rain falls in this frame.
    *
    * TODO: Warning: This docstring was AI generated.
    */
   fallRain(delta: number) {
-    if (!this.rain) return
-    const falling = this.rain.geometry.drawRange.count / 2
-    this.rain.visible = falling > 0
-    if (!this.rain.visible) return
-
-    const attribute = this.rain.geometry.getAttribute(
-      "position",
-    ) as THREE.BufferAttribute
-    const streaks = attribute.array as Float32Array
-    const drop = this.rainSpeed * delta
-    for (let index = 0; index < falling; index++) {
-      const offset = index * 6
-      streaks[offset + 1] -= drop
-      streaks[offset + 4] -= drop
-      const sheltered =
-        (Math.abs(streaks[offset]) < this.rainRoofX &&
-          streaks[offset + 2] < this.rainRoofZ) ||
-        this.tvRoomRainRoof.containsPoint(
-          this.rainDropPoint.set(streaks[offset], streaks[offset + 2]),
-        )
-      if (streaks[offset + 4] > (sheltered ? 3.3 : 0)) continue
-      this.splash(streaks[offset], sheltered ? 3.3 : 0, streaks[offset + 2])
-      this.seedDrop(streaks, offset, 26)
-    }
-    attribute.needsUpdate = true
-    this.spreadSplashes(delta)
-  }
-
-  // TODO: Validate
-  /**
-   * Start a ripple at the given point, reusing the oldest ripple slot.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private splash(x: number, y: number, z: number) {
-    const ripple = this.ripples[this.rippleCursor]
-    this.rippleCursor = (this.rippleCursor + 1) % this.ripples.length
-    ripple.x = x
-    ripple.y = y
-    ripple.z = z
-    ripple.age = 0
-  }
-
-  // TODO: Validate
-  /**
-   * Age the active ripples, widening and fading them, and draw them as splash
-   * instances.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private spreadSplashes(delta: number) {
-    if (!this.splashes) return
-    const placement = new THREE.Matrix4()
-    const fade = new THREE.Color()
-    let shown = 0
-    for (const ripple of this.ripples) {
-      if (ripple.age >= 1) continue
-      ripple.age = Math.min(1, ripple.age + delta * 2.6)
-      const spread = 0.12 + ripple.age * 0.75
-      placement.makeScale(spread, 1, spread)
-      placement.setPosition(ripple.x, ripple.y + 0.02, ripple.z)
-      this.splashes.setMatrixAt(shown, placement)
-      fade.setScalar((1 - ripple.age) * 0.7)
-      this.splashes.setColorAt(shown, fade)
-      shown++
-    }
-    this.splashes.count = shown
-    this.splashes.instanceMatrix.needsUpdate = true
-    if (this.splashes.instanceColor) {
-      this.splashes.instanceColor.needsUpdate = true
-    }
+    const raining = this.rain.geometry.drawRange.count > 0
+    this.rain.visible = raining
+    this.splashes.visible = raining
+    if (!raining) return
+    this.rainCycles.value =
+      (this.rainCycles.value +
+        (delta * this.rainSpeed.value) / this.cycleDistance.value) %
+      cyclesBeforeRepeat
   }
 }

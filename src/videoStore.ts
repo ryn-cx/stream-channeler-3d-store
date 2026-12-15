@@ -289,6 +289,7 @@ export class VideoStore {
   private controls: PointerLockControls
   private clock = new THREE.Clock()
   private raycaster = new THREE.Raycaster()
+  private pickScreenPoint = new THREE.Vector2()
   private colliders: THREE.Box3[] = []
   private focused: THREE.Mesh | null = null
   private storeWidth = 0
@@ -350,6 +351,8 @@ export class VideoStore {
   private diffuserMaterial: THREE.MeshBasicMaterial | null = null
   private ceilingMaterial: THREE.MeshStandardMaterial | null = null
   private floorMaterial: THREE.MeshStandardMaterial | null = null
+  private appliedFloorColor: number | null = null
+  private appliedRoomColor: number | null = null
   private carpetRepeat = new THREE.Vector2(20, 20)
   private roomMaterials: THREE.MeshStandardMaterial[] = []
   private woodMaterial: WoodNodeMaterial | null = null
@@ -364,6 +367,9 @@ export class VideoStore {
   private couchLookTarget = new THREE.Vector3()
   private runMeshes: THREE.Mesh[][] = []
   private loaderButtons: THREE.Mesh[] = []
+  // Indexes into loaderButtons for each run, so per-run updates do not scan
+  // every button in the store.
+  private loaderButtonSlotsByRun: number[][] = []
   private revealedRuns = new Set<number>()
   private autoLoadImages = false
   private imageLogos = true
@@ -1722,6 +1728,7 @@ export class VideoStore {
     const loaderGeometry = new THREE.PlaneGeometry(0.62, 0.194)
     for (let index = 0; index < runs.length; index++) {
       const slot = runs[index].order[0]
+      const runLoaderButtonSlots: number[] = []
       for (const end of runs[index].endcap ? ["front"] : ["front", "back"]) {
         const button = new THREE.Mesh(loaderGeometry, this.loadCoversMaterial)
         button.rotation.y = Math.atan2(slot.facing.x, slot.facing.z)
@@ -1730,8 +1737,10 @@ export class VideoStore {
         button.visible = false
         button.layers.set(2)
         this.scene.add(button)
+        runLoaderButtonSlots.push(this.loaderButtons.length)
         this.loaderButtons.push(button)
       }
+      this.loaderButtonSlotsByRun[index] = runLoaderButtonSlots
       this.placeLoaderButton(index)
     }
     this.raycaster.layers.enable(2)
@@ -2525,8 +2534,8 @@ export class VideoStore {
   private showLoaderButtons(runIndex: number) {
     if (!this.loadButtons || !this.unloadButtons) return
     const revealed = this.revealedRuns.has(runIndex)
-    for (const [slot, button] of this.loaderButtons.entries()) {
-      if (button.userData.run !== runIndex) continue
+    for (const slot of this.loaderButtonSlotsByRun[runIndex] ?? []) {
+      const button = this.loaderButtons[slot]
       this.loadButtons.setMatrixAt(
         slot,
         button.visible && !revealed ? button.matrix : this.hiddenInstance,
@@ -2554,10 +2563,9 @@ export class VideoStore {
       this.caseGroups[index].visible = shown
       const buttonShown = shown && !this.autoLoadImages
       let toggled = false
-      for (const button of this.loaderButtons) {
-        if (button.userData.run !== index || button.visible === buttonShown) {
-          continue
-        }
+      for (const slot of this.loaderButtonSlotsByRun[index] ?? []) {
+        const button = this.loaderButtons[slot]
+        if (button.visible === buttonShown) continue
         button.visible = buttonShown
         toggled = true
       }
@@ -3748,8 +3756,8 @@ export class VideoStore {
   private placeLoaderButton(runIndex: number) {
     const run = this.runs[runIndex]
     const revealed = this.revealedRuns.has(runIndex)
-    for (const button of this.loaderButtons) {
-      if (button.userData.run !== runIndex) continue
+    for (const buttonSlot of this.loaderButtonSlotsByRun[runIndex] ?? []) {
+      const button = this.loaderButtons[buttonSlot]
       const slot = run.endcap
         ? run.levels[0][1]
         : button.userData.end === "front"
@@ -4129,6 +4137,9 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setAskew(value: number) {
+    // The design effect calls every setter on any design change, and parking
+    // the cars again rebuilds the whole fleet.
+    if (value / 50 === this.askew) return
     this.askew = value / 50
     for (const mesh of [...this.mountedCases(), ...this.counterCases]) {
       const slot = mesh.userData.slot as THREE.Vector3 | undefined
@@ -4153,7 +4164,7 @@ export class VideoStore {
   setWiderCases(enabled: boolean) {
     if (enabled === this.widerCases) return
     this.widerCases = enabled
-    this.setFormat(this.format)
+    this.rebuildCaseGeometry()
   }
 
   // TODO: Validate
@@ -4166,7 +4177,7 @@ export class VideoStore {
   setCondensed(enabled: boolean) {
     if (enabled === this.condensed) return
     this.condensed = enabled
-    this.setFormat(this.format)
+    this.rebuildCaseGeometry()
     for (const mesh of this.mountedCases()) {
       const slot = mesh.userData.slot as THREE.Vector3 | undefined
       if (!slot) continue
@@ -4252,7 +4263,21 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setFormat(format: number) {
+    if (format === this.format) return
     this.format = format
+    this.rebuildCaseGeometry()
+  }
+
+  // TODO: Validate
+  /**
+   * Rebuild the case geometry and scale from the current format, condensed,
+   * and wider case settings, move every shelved case to match, and repaint
+   * covers when the spine width changes.
+   *
+   * TODO: Warning: This docstring was AI generated.
+   */
+  private rebuildCaseGeometry() {
+    const format = this.format
     const scale = format === 2 ? 0.168 / 0.135 : 1
     const depth =
       format === 3
@@ -4333,15 +4358,19 @@ export class VideoStore {
       this.scene.remove(mesh)
     }
     this.counterCases = []
+    const shelvedCoverMaterialsByTitleId = new Map<string, THREE.Material>()
+    for (const mesh of this.mountedCases()) {
+      const titleId = (mesh.userData.title as StoreTitle).id
+      const material = mesh.userData.material as THREE.Material | undefined
+      if (material && !shelvedCoverMaterialsByTitleId.has(titleId)) {
+        shelvedCoverMaterialsByTitleId.set(titleId, material)
+      }
+    }
     for (const title of this.couchCaseTitle
       ? [...titles, this.couchCaseTitle]
       : titles) {
-      const shelved = this.mountedCases().find(
-        (mesh) => (mesh.userData.title as StoreTitle).id === title.id,
-      )
       const existingMaterial =
-        (shelved?.userData.material as THREE.Material | undefined) ??
-        loaded.get(title.id)
+        shelvedCoverMaterialsByTitleId.get(title.id) ?? loaded.get(title.id)
       const mesh = new THREE.Mesh(
         this.caseGeometry,
         existingMaterial ?? this.placeholderMaterial(title),
@@ -4466,6 +4495,7 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setReflections(enabled: boolean) {
+    if (enabled === this.reflections) return
     this.reflections = enabled
     for (const material of this.caseMaterials) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue
@@ -4738,7 +4768,7 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   private pick(x: number, y: number, far: number) {
-    this.raycaster.setFromCamera(new THREE.Vector2(x, y), this.camera)
+    this.raycaster.setFromCamera(this.pickScreenPoint.set(x, y), this.camera)
     this.raycaster.far = far
     const hit = this.raycaster.intersectObjects(
       [
@@ -4922,7 +4952,7 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   private pointedReadout() {
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera)
+    this.raycaster.setFromCamera(this.pickScreenPoint.set(0, 0), this.camera)
     this.raycaster.far = 20
     const hit = this.raycaster.intersectObjects(
       [...this.pickTargets(20), ...this.shelves],
@@ -4957,7 +4987,8 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setFloorColor(color: number) {
-    if (!this.floorMaterial) return
+    if (!this.floorMaterial || color === this.appliedFloorColor) return
+    this.appliedFloorColor = color
     const hue = Math.round(
       new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace)
         .h * 360,
@@ -4980,6 +5011,8 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setRoomColor(color: number) {
+    if (color === this.appliedRoomColor) return
+    this.appliedRoomColor = color
     for (const material of this.roomMaterials) {
       material.color.set(color)
       material.needsUpdate = true

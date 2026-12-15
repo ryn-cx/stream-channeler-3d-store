@@ -15,6 +15,10 @@ export class PlayerMovement {
   private touchMove = new THREE.Vector2()
   private touchRun = false
   private touchCrouch = false
+  // Reused every frame by move() so walking does not allocate vectors.
+  private forwardScratch = new THREE.Vector3()
+  private rightScratch = new THREE.Vector3()
+  private directionScratch = new THREE.Vector3()
 
   // TODO: Validate
   constructor(
@@ -116,16 +120,15 @@ export class PlayerMovement {
    * TODO: Warning: This docstring was AI generated.
    */
   move(delta: number) {
-    const forward = new THREE.Vector3()
-    this.camera.getWorldDirection(forward)
+    const forward = this.camera.getWorldDirection(this.forwardScratch)
     forward.y = 0
     forward.normalize()
-    const right = new THREE.Vector3().crossVectors(
+    const right = this.rightScratch.crossVectors(
       forward,
-      new THREE.Vector3(0, 1, 0),
+      THREE.Object3D.DEFAULT_UP,
     )
 
-    const direction = new THREE.Vector3()
+    const direction = this.directionScratch.set(0, 0, 0)
     if (this.touch) {
       direction.addScaledVector(forward, this.touchMove.y)
       direction.addScaledVector(right, this.touchMove.x)

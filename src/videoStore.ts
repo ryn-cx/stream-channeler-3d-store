@@ -1,33 +1,18 @@
 // TODO: Validate
 import * as THREE from "three"
-import { CarGenerator } from "three/addons/generators/city/CarGenerator.js"
-import { SidewalkGenerator } from "three/addons/generators/city/SidewalkGenerator.js"
-import { StreetlightGenerator } from "three/addons/generators/city/StreetlightGenerator.js"
-import { StreetTreeGenerator } from "three/addons/generators/city/StreetTreeGenerator.js"
-import { ForestGenerator } from "three/addons/generators/ForestGenerator.js"
-import { TerrainGenerator } from "three/addons/generators/TerrainGenerator.js"
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
-import Stats from "three/addons/libs/stats.module.js"
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { WoodNodeMaterial } from "three/addons/materials/WoodNodeMaterial.js"
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js"
 import {
-  color,
   float,
   instancedBufferAttribute,
   instanceIndex,
   lights,
-  mix,
-  mx_noise_float,
-  positionLocal,
   texture,
   uniform,
   uv,
   varying,
-  vec3,
 } from "three/tsl"
 import { WebGPURenderer } from "three/webgpu"
-import tvRoomFurnitureUrl from "./assets/video-store-furniture.glb?url"
 import {
   compareGenres,
   createAisleSignTexture,
@@ -38,86 +23,33 @@ import {
   createDiffuserTexture,
   createFilterBoardTexture,
   createGlowTexture,
-  createGrassTexture,
   createLabelTexture,
   createLoaderTexture,
-  createLotTexture,
   createStoreSignTexture,
   createTagCanvas,
   genreHue,
   type StoreTitle,
   shelfGenres,
-  spineSpan,
 } from "./caseTexture"
 import { CoverDownloadQueue } from "./coverDownloadQueue"
-import { type ParkedCar, ParkingLot } from "./parkingLot"
+import { Outdoors } from "./outdoors"
 import { PlayerMovement } from "./playerMovement"
-import { Rain } from "./rain"
+import { StatsOverlay } from "./statsOverlay"
 import { loadStoreImage } from "./storeImage"
+import {
+  type AisleSign,
+  buildCaseGeometry,
+  buildRunOrder,
+  type DoorLeaf,
+  randomOffset,
+  type ShelfRun,
+  type Slot,
+  seededOffset,
+} from "./storeLayout"
 import type { StoreMetadata } from "./storeStock"
 import { fetchTitleDetail } from "./titleDetail"
+import { TvRoom } from "./tvRoom"
 import { TvTrailerPlayer } from "./tvTrailerPlayer"
-
-type Slot = { position: THREE.Vector3; facing: THREE.Vector3 }
-
-type ShelfRun = {
-  levels: Slot[][]
-  order: Slot[]
-  fill: Slot[]
-  readsAlongFill: boolean
-  aisle: number | null
-  side: "left" | "right"
-  unit: number | null
-  endcap: "front" | "back" | null
-}
-
-type AisleSign = {
-  left: string[]
-  right: string[]
-  near: THREE.Mesh
-  far: THREE.Mesh
-  group: THREE.Group
-  anchor: THREE.Vector3
-  dirty: boolean
-}
-
-// TODO: Validate
-/**
- * Return a vector with each axis randomly between -0.5 and 0.5, used to tilt
- * and nudge counter cases.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-const randomOffset = () =>
-  new THREE.Vector3(
-    Math.random() - 0.5,
-    Math.random() - 0.5,
-    Math.random() - 0.5,
-  )
-
-// TODO: Validate
-/**
- * Return a vector with each axis between -0.5 and 0.5 derived from a hash of
- * the seed, so a title's case always gets the same tilt and nudge.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-const seededOffset = (seed: string) => {
-  let hash = 2166136261
-  for (let index = 0; index < seed.length; index++) {
-    hash ^= seed.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  // TODO: Validate
-  /**
-   * Return one axis value between -0.5 and 0.5 from ten bits of the hash
-   * starting at the given shift.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  const axis = (shift: number) => ((hash >>> shift) & 1023) / 1023 - 0.5
-  return new THREE.Vector3(axis(0), axis(10), axis(20))
-}
 
 // TODO: Validate
 /**
@@ -128,60 +60,6 @@ const seededOffset = (seed: string) => {
  */
 export const isTouchDevice = () =>
   window.matchMedia("(pointer: coarse)").matches
-
-// TODO: Validate
-/**
- * Return how many cases fit side by side in one shelf bay, which depends on the
- * case format and width when spines face out in condensed mode.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-export const baySlots = (
-  condensed: boolean,
-  format: number,
-  widerCases: boolean,
-) =>
-  condensed
-    ? Math.round(
-        1.72 /
-          ((format === 3
-            ? 0.09
-            : format === 1 || widerCases
-              ? 0.028
-              : format === 2
-                ? (0.015 * 0.168) / 0.135
-                : 0.015) +
-            0.0064),
-      )
-    : 10
-
-// TODO: Validate
-/**
- * Return the number of shelf slots the store needs to hold every title in its
- * allowed genres, rounding each genre up to whole columns and adding one spare
- * gondola side.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-export const shelfSlots = (
-  titles: StoreTitle[],
-  allowed: Set<string> | null,
-  bay: number,
-) => {
-  const counts = new Map<string, number>()
-  for (const title of titles) {
-    const genreNames = shelfGenres(title, allowed)
-    if (genreNames.length === 0 && title.genres.length > 0) continue
-    for (const genre of genreNames.length ? genreNames : ["_Unknown"]) {
-      counts.set(genre, (counts.get(genre) ?? 0) + 1)
-    }
-  }
-  const shelved = [...counts.values()].reduce(
-    (total, count) => total + Math.ceil(count / 6) * 6,
-    0,
-  )
-  return (1 + Math.ceil(shelved / (30 * bay))) * 30 * bay
-}
 
 export type StoreProgress =
   | { stage: "building" }
@@ -207,62 +85,6 @@ export type VideoStoreCallbacks = {
 
 // TODO: Validate
 /**
- * Return a box geometry for a video case whose UVs map each face onto its
- * region of the shared case texture, including the spine.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-const buildCaseGeometry = (width = 0.135, height = 0.19, depth = 0.015) => {
-  const geometry = new THREE.BoxGeometry(width, height, depth)
-  const span = spineSpan(depth / height)
-  const leftEdge = { x: 168 / 256, y: 0.125, w: span / 256, h: 224 / 256 }
-  const rightEdge = {
-    x: (168 + span) / 256,
-    y: 0.125,
-    w: (88 - span) / 256,
-    h: 224 / 256,
-  }
-  const top = { x: 0, y: 16 / 256, w: 168 / 256, h: 16 / 256 }
-  const bottom = { x: 0, y: 0, w: 168 / 256, h: 16 / 256 }
-  const front = { x: 0, y: 0.125, w: 168 / 256, h: 224 / 256 }
-  const rects = [rightEdge, leftEdge, top, bottom, front, front]
-  const uv = geometry.attributes.uv
-  for (let face = 0; face < 6; face++) {
-    const rect = rects[face]
-    for (let corner = 0; corner < 4; corner++) {
-      const index = face * 4 + corner
-      uv.setXY(
-        index,
-        rect.x + uv.getX(index) * rect.w,
-        rect.y + uv.getY(index) * rect.h,
-      )
-    }
-  }
-  uv.needsUpdate = true
-  return geometry
-}
-
-// TODO: Validate
-/**
- * Return a run's slots ordered column by column from bottom shelf to top,
- * starting from the near or far end.
- *
- * TODO: Warning: This docstring was AI generated.
- */
-const buildRunOrder = (rows: Slot[][], fromFar = false) => {
-  const order: Slot[] = []
-  const columns = rows[0].length
-  for (let step = 0; step < columns; step++) {
-    const column = fromFar ? step : columns - 1 - step
-    for (let row = rows.length - 1; row >= 0; row--) {
-      order.push(rows[row][column])
-    }
-  }
-  return order
-}
-
-// TODO: Validate
-/**
  * Three.js scene of a walkable video rental store that shelves a channel's
  * titles as cases by genre, with its outdoor lot, lighting, and controls.
  *
@@ -272,18 +94,10 @@ export class VideoStore {
   private container: HTMLElement
   private callbacks: VideoStoreCallbacks
   private renderer: WebGPURenderer
-  private parkingLot: ParkingLot | null = null
-  private sidewalk: SidewalkGenerator | null = null
-  private dressed = new WeakSet<THREE.Material>()
+  private outdoors: Outdoors | null = null
   private moonLight = new THREE.DirectionalLight(0xaebede, 0.55)
   private skyLight = new THREE.HemisphereLight(0x33425f, 0x05060a, 0.5)
   private indoorLight = new THREE.AmbientLight(0xfff1e0, 0.45)
-  private poolMaterial: THREE.MeshBasicMaterial | null = null
-  private trees: StreetTreeGenerator | null = null
-  private forest: ForestGenerator | null = null
-  private terrain: TerrainGenerator | null = null
-  private rain: Rain | null = null
-  private lamps: StreetlightGenerator | null = null
   private scene = new THREE.Scene()
   private camera: THREE.PerspectiveCamera
   private controls: PointerLockControls
@@ -321,12 +135,7 @@ export class VideoStore {
   private tvTrailerPlayer = new TvTrailerPlayer((title) =>
     this.showCouchCase(title),
   )
-  private doorLeaves: Array<{
-    group: THREE.Group
-    swing: number
-    open: boolean
-    collider: THREE.Box3
-  }> = []
+  private doorLeaves: DoorLeaf[] = []
   private filterBoard: THREE.Mesh | null = null
   private swatches: THREE.Mesh[] = []
   private caseMaterials = new Set<
@@ -357,11 +166,7 @@ export class VideoStore {
   private roomMaterials: THREE.MeshStandardMaterial[] = []
   private woodMaterial: WoodNodeMaterial | null = null
   private woodFallback: THREE.MeshStandardMaterial | null = null
-  private tvRoomWoodMaterial: WoodNodeMaterial | null = null
-  private tvRoomWoodFallback: THREE.MeshStandardMaterial | null = null
-  private tvRoomFloorMaterial: THREE.MeshStandardMaterial | null = null
-  private tvRoomCarpetRepeat = new THREE.Vector2()
-  private tvRoomLamps: THREE.PointLight[] = []
+  private tvRoom: TvRoom | null = null
   private couchSeatedPosition = new THREE.Vector3()
   private couchStandingPosition = new THREE.Vector3()
   private couchLookTarget = new THREE.Vector3()
@@ -460,12 +265,7 @@ export class VideoStore {
   private coverDownloadQueue: CoverDownloadQueue
   private playerMovement: PlayerMovement
   private metadata: StoreMetadata = "tmdb"
-  private stats = new Stats()
-  private drawCallPanel = new Stats.Panel("CALLS", "#ff8", "#221")
-  private statsPanel = document.createElement("div")
-  private distancePanel = document.createElement("div")
-  private drawCallsShownAt = 0
-  private drawCallPeak = 0
+  private statsOverlay: StatsOverlay
 
   // TODO: Validate
   /**
@@ -496,17 +296,7 @@ export class VideoStore {
     this.tvTrailerPlayer.mount(container)
     this.renderer.domElement.style.position = "relative"
     container.appendChild(this.renderer.domElement)
-    this.statsPanel.style.cssText =
-      "position:absolute;right:0;top:50%;transform:translateY(-50%);display:none;gap:2px;opacity:0.9;z-index:10"
-    this.stats.dom.style.cssText = "cursor:pointer"
-    this.distancePanel.style.cssText =
-      "min-width:80px;height:48px;padding:0 8px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;white-space:nowrap;background:#022;color:#0ff;font:bold 12px Helvetica,Arial,sans-serif"
-    this.statsPanel.append(
-      this.distancePanel,
-      this.drawCallPanel.dom,
-      this.stats.dom,
-    )
-    container.appendChild(this.statsPanel)
+    this.statsOverlay = new StatsOverlay(container)
 
     this.scene.background = new THREE.Color(0x07070b)
 
@@ -575,20 +365,7 @@ export class VideoStore {
         if (mesh.material === wood) mesh.material = fallback
       })
     }
-    if (webgl && this.tvRoomWoodMaterial) {
-      const tvRoomWood = this.tvRoomWoodMaterial
-      const tvRoomWoodFallback = new THREE.MeshStandardMaterial({
-        color: tvRoomWood.lightGrainColor.clone(),
-        roughness: 0.8,
-        metalness: 0,
-      })
-      tvRoomWoodFallback.lightsNode = tvRoomWood.lightsNode
-      this.tvRoomWoodFallback = tvRoomWoodFallback
-      this.scene.traverse((object) => {
-        const mesh = object as THREE.Mesh
-        if (mesh.material === tvRoomWood) mesh.material = tvRoomWoodFallback
-      })
-    }
+    if (webgl) this.tvRoom?.switchToWebglWoodFallback()
     if (this.tagArray) this.uploadTexture(this.tagArray)
     for (const sign of this.aisleSigns) {
       if (sign.dirty) continue
@@ -602,7 +379,7 @@ export class VideoStore {
         object.userData.category ??= "Cases"
       })
     }
-    this.parkingLot?.labelFleetsAsCars()
+    this.outdoors?.parkingLot.labelFleetsAsCars()
     for (const batch of [this.tagBatch, this.headerBatch, this.stripBatch]) {
       if (batch) batch.userData.category ??= "Genre tags"
     }
@@ -953,263 +730,15 @@ export class VideoStore {
     }
 
     this.labelNew("Room, doors and windows")
-    const lotUnits = Math.max(
-      1,
-      Math.round(width / 19.9),
-      Math.ceil((width + 2 * tvRoomDepth) / 19.9),
-    )
-    const lotWidth = lotUnits * 19.9
-    const parked: ParkedCar[] = []
-    this.rain = new Rain(
-      this.scene,
-      Math.max(width, lotWidth),
-      depth + 50,
-      25,
-      width / 2,
-      depth / 2,
-    )
-
-    this.labelNew("Rain")
-    const domeMaterial = new THREE.MeshBasicMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    })
-    const skyDirection = positionLocal.normalize()
-    const clusters = mx_noise_float(
-      skyDirection.mul(3.2).add(vec3(13.7, 5.1, 21.3)),
-    )
-    const speckle = mx_noise_float(skyDirection.mul(210))
-    const starfield = clusters
-      .abs()
-      .pow(1 / 0.2)
-      .abs()
-      .add(speckle)
-      .abs()
-      .pow(1 / 0.042)
-      .abs()
-      .clamp(0, 1)
-    const horizon = skyDirection.y.mul(0.5).add(0.5)
-    domeMaterial.colorNode = mix(color(0x22324c), color(0x03040c), horizon).add(
-      color(0xeaf1ff).mul(starfield),
-    )
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(360, 64, 40),
-      domeMaterial,
-    )
-    dome.position.set(0, -12, depth / 2 + 20)
-    dome.renderOrder = -1
-    this.scene.add(dome)
-
-    const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(lotWidth + 60, 84),
-      new THREE.MeshBasicMaterial({ color: 0x101016, fog: false }),
-    )
-    apron.position.set(0, -0.12, depth / 2 + 42)
-    apron.rotation.x = -Math.PI / 2
-    this.scene.add(apron)
-
-    this.sidewalk = new SidewalkGenerator({
-      width: Math.max(width, lotWidth),
-      depth: 2.3,
-      height: 0.15,
-      radius: 0.6,
-    })
-    const walk = this.sidewalk.build([
-      new THREE.Matrix4().makeTranslation(0, -0.12, depth / 2 + 1.15),
-    ])
-    this.dressOutdoors(walk)
-    this.scene.add(walk)
-
-    const nearBays = createLotTexture(false)
-    nearBays.repeat.set(lotWidth / 2.6, 1)
-    const nearLot = new THREE.Mesh(
-      new THREE.PlaneGeometry(lotWidth, 5.2),
-      new THREE.MeshBasicMaterial({ map: nearBays, fog: false }),
-    )
-    nearLot.position.set(0, -0.1, depth / 2 + 4.9)
-    nearLot.rotation.x = -Math.PI / 2
-    this.scene.add(nearLot)
-
-    for (let spot = 0; spot < Math.floor(lotWidth / 2.6); spot++) {
-      if (Math.random() < 0.5) continue
-      parked.push({
-        x: -lotWidth / 2 + 2.6 * (spot + 0.5),
-        z: depth / 2 + 4.9,
-        turn: Math.random() < 0.7 ? Math.PI : 0,
-        spin: randomOffset(),
-        drift: randomOffset(),
-        lit: Math.random() < 0.1,
-        color:
-          Math.random() < 0.15
-            ? CarGenerator.taxiColor
-            : [0x9aa3ad, 0x2f3a4a, 0x7d2b2b, 0xd7d9dc, 0x1d2126, 0x35543f][
-                Math.floor(Math.random() * 6)
-              ],
-      })
-    }
-
-    const farBays = createLotTexture(true)
-    farBays.repeat.set(1, 13)
-    const farBayMaterial = new THREE.MeshBasicMaterial({
-      map: farBays,
-      fog: false,
-    })
-    const farBayGeometry = new THREE.PlaneGeometry(5.2, 34)
-    const grassTexture = createGrassTexture()
-    grassTexture.repeat.set(1.5, 17)
-    const grassMaterial = new THREE.MeshBasicMaterial({
-      map: grassTexture,
-      fog: false,
-    })
-    const islandGeometry = new THREE.PlaneGeometry(3, 34)
-    const islandXs: number[] = []
-    let cursor = -lotWidth / 2
-    const bayPlacements: THREE.Matrix4[] = []
-    const grassPlacements: THREE.Matrix4[] = []
-    for (let unit = 0; unit < lotUnits; unit++) {
-      for (const [kind, span] of [
-        ["bay", 5.2],
-        ["aisle", 6.5],
-        ["bay", 5.2],
-        ["grass", 3],
-      ] as const) {
-        const x = cursor + span / 2
-        cursor += span
-        if (kind === "aisle") continue
-        ;(kind === "bay" ? bayPlacements : grassPlacements).push(
-          new THREE.Matrix4()
-            .makeRotationX(-Math.PI / 2)
-            .setPosition(x, kind === "bay" ? -0.1 : -0.06, depth / 2 + 31),
-        )
-        if (kind === "grass") islandXs.push(x)
-        if (kind !== "bay") continue
-        for (let stall = 0; stall < 12; stall++) {
-          if (Math.random() < 0.55) continue
-          parked.push({
-            x,
-            z: depth / 2 + 15.3 + stall * 2.6,
-            turn: (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2),
-            spin: randomOffset(),
-            drift: randomOffset(),
-            lit: Math.random() < 0.1,
-            color:
-              Math.random() < 0.12
-                ? CarGenerator.taxiColor
-                : [0x9aa3ad, 0x2f3a4a, 0x7d2b2b, 0xd7d9dc, 0x1d2126, 0x35543f][
-                    Math.floor(Math.random() * 6)
-                  ],
-          })
-        }
-      }
-    }
-
-    for (const [geometry, material, placements] of [
-      [farBayGeometry, farBayMaterial, bayPlacements],
-      [islandGeometry, grassMaterial, grassPlacements],
-    ] as const) {
-      this.buildInstanced(geometry, material, placements)
-    }
-
-    this.poolMaterial = new THREE.MeshBasicMaterial({
-      map: createGlowTexture(),
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      opacity: 0.25,
-      fog: false,
-    })
-    const poolMaterial = this.poolMaterial
-    const treePlacements: THREE.Matrix4[] = []
-    const lampPlacements: THREE.Matrix4[] = []
-    for (const islandX of islandXs) {
-      for (let spot = 0; spot < 9; spot++) {
-        const z = depth / 2 + 16 + spot * 3.75
-        if (spot % 2 === 0) {
-          treePlacements.push(
-            new THREE.Matrix4()
-              .makeRotationY(Math.random() * Math.PI * 2)
-              .setPosition(islandX, -0.06, z),
-          )
-        } else {
-          for (const turn of [Math.PI / 2, -Math.PI / 2]) {
-            lampPlacements.push(
-              new THREE.Matrix4()
-                .makeRotationY(turn)
-                .setPosition(islandX, -0.06, z),
-            )
-          }
-        }
-      }
-    }
-
-    this.parkingLot = new ParkingLot(
+    this.outdoors = new Outdoors(
       this.scene,
       this.camera,
-      parked,
-      this.askew,
-      (group) => this.dressOutdoors(group),
+      { width, depth, tvRoomDepth, askew: this.askew },
+      [this.skyLight, this.moonLight],
+      (geometry, material, placements) =>
+        this.buildInstanced(geometry, material, placements),
+      (label) => this.labelNew(label),
     )
-
-    this.terrain = new TerrainGenerator({
-      seed: Math.floor(Math.random() * 1000),
-      size: 900,
-      segments: 256,
-      heightScale: 34,
-      frequency: 0.004,
-      talusPasses: 8,
-    })
-    const ground = this.terrain.build()
-    this.levelTerrain(
-      this.terrain,
-      lotWidth / 2 + 42,
-      -depth / 2 - 30,
-      depth / 2 + 95,
-      90,
-    )
-    ground.position.y = -0.2
-    this.dressOutdoors(ground)
-    this.scene.add(ground)
-
-    this.forest = new ForestGenerator({
-      seed: Math.floor(Math.random() * 1000),
-      count: 42000,
-      altitudeMin: 0.02,
-      altitudeMax: 1,
-      minSlope: 0,
-      densityFrequency: 0.02,
-      from: 190,
-      to: 380,
-    })
-    const woodland = this.forest.build(this.terrain)
-    woodland.position.y = -0.2
-    this.dressOutdoors(woodland)
-    this.scene.add(woodland)
-
-    this.trees = new StreetTreeGenerator()
-    const grove = this.trees.build(treePlacements)
-    this.dressOutdoors(grove)
-    this.scene.add(grove)
-
-    this.lamps = new StreetlightGenerator({ height: 5.6, reach: 1.8 })
-    const posts = this.lamps.build(lampPlacements)
-    this.dressOutdoors(posts)
-    this.scene.add(posts)
-
-    const poolGeometry = new THREE.CircleGeometry(2.6, 24)
-    const lampHead = new THREE.Vector3(
-      0,
-      this.lamps.parameters.height,
-      this.lamps.parameters.reach,
-    )
-    const poolPlacements = lampPlacements.map((placement) => {
-      const lamp = lampHead.clone().applyMatrix4(placement)
-      return new THREE.Matrix4()
-        .makeRotationX(-Math.PI / 2)
-        .setPosition(lamp.x, -0.08, lamp.z)
-    })
-    this.buildInstanced(poolGeometry, poolMaterial, poolPlacements)
-
     this.labelNew("Outdoors")
     const housingMaterial = new THREE.MeshStandardMaterial({
       color: 0x3c3f47,
@@ -1614,16 +1143,41 @@ export class VideoStore {
     this.colliders.push(new THREE.Box3().setFromObject(counter))
 
     this.labelNew("Counter and signs")
-    this.buildTvRoom(
-      width,
-      depth,
-      tvRoomCenterZ,
-      tvRoomDoorZ,
-      tvRoomDepth,
-      levels,
-      doorFrameMaterial,
-      runs,
+    this.tvRoom = new TvRoom(
+      {
+        scene: this.scene,
+        renderer: this.renderer,
+        camera: this.camera,
+        indoorLight: this.indoorLight,
+        tvTrailerPlayer: this.tvTrailerPlayer,
+        roomMaterials: this.roomMaterials,
+        doorLeaves: this.doorLeaves,
+        swatches: this.swatches,
+        shelves: this.shelves,
+        colliders: this.colliders,
+        couchSeatedPosition: this.couchSeatedPosition,
+        couchStandingPosition: this.couchStandingPosition,
+        couchLookTarget: this.couchLookTarget,
+        rainRoof: this.outdoors?.rain.tvRoomRainRoof,
+        buildInstanced: (geometry, material, placements) =>
+          this.buildInstanced(geometry, material, placements),
+        isDisposed: () => this.disposed,
+      },
+      {
+        width,
+        depth,
+        tvRoomCenterZ,
+        tvRoomDoorZ,
+        tvRoomDepth,
+        levels,
+        doorFrameMaterial,
+        runs,
+        slotWidth: this.slotWidth,
+        bay: this.bay,
+      },
     )
+    this.couchCaseSlot = this.tvRoom.couchCaseSlot
+    this.tvTitleSign = this.tvRoom.tvTitleSign
     this.labelNew("TV room")
     const signGeometry = new THREE.PlaneGeometry(1.8, 0.45)
     for (let aisle = 0; aisle <= unitCount; aisle++) {
@@ -1757,500 +1311,6 @@ export class VideoStore {
       this.loaderButtons.length,
     )
     this.labelNew("Cover buttons")
-  }
-
-  // TODO: Validate
-  private buildTvRoom(
-    width: number,
-    depth: number,
-    tvRoomCenterZ: number,
-    tvRoomDoorZ: number,
-    tvRoomDepth: number,
-    levels: number[],
-    doorFrameMaterial: THREE.Material,
-    runs: ShelfRun[],
-  ) {
-    const doorWallX = -width / 2
-    const farWallX = doorWallX - tvRoomDepth
-    const tvRoomMaxZ = depth / 2
-    const tvRoomMinZ = 2 * tvRoomCenterZ - tvRoomMaxZ
-    const tvRoomWidth = tvRoomMaxZ - tvRoomMinZ
-    const bookcaseLength = this.slotWidth * this.bay
-    const bookcaseGap = (tvRoomWidth - 2 * bookcaseLength - 2.6) / 4
-    const couchCenterX = farWallX + 3.24
-
-    for (const side of [-1, 1]) {
-      const tvRoomLamp = new THREE.PointLight(0xffd9a0, 2.5, 7, 2)
-      tvRoomLamp.position.set(couchCenterX, 0.83, tvRoomCenterZ + side * 1.465)
-      tvRoomLamp.updateMatrixWorld()
-      this.tvRoomLamps.push(tvRoomLamp)
-    }
-    const tvRoomLights = lights([this.indoorLight, ...this.tvRoomLamps])
-
-    const tvRoomWallMaterial = new THREE.MeshStandardMaterial({
-      color: 0xd8b13a,
-      roughness: 0.9,
-      side: THREE.DoubleSide,
-    })
-    this.roomMaterials.push(tvRoomWallMaterial)
-    const tvRoomCeilingMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8f8f8f,
-      roughness: 1,
-    })
-    this.tvRoomCarpetRepeat.set(tvRoomDepth / 1.5, tvRoomWidth / 1.5)
-    const tvRoomFloorMaterial = new THREE.MeshStandardMaterial({
-      map: createCarpetTexture(),
-      color: 0xbababa,
-      roughness: 1,
-      metalness: 0,
-    })
-    tvRoomFloorMaterial.map?.repeat.copy(this.tvRoomCarpetRepeat)
-    this.tvRoomFloorMaterial = tvRoomFloorMaterial
-    const tvRoomWoodMaterial = WoodNodeMaterial.fromPreset("maple", "matte")
-    tvRoomWoodMaterial.transformationMatrix.makeScale(4, 4, 4)
-    this.tvRoomWoodMaterial = tvRoomWoodMaterial
-    const tvBodyMaterial = new THREE.MeshStandardMaterial({
-      color: 0x13a08f,
-      roughness: 0.45,
-    })
-    const tvTrimMaterial = new THREE.MeshStandardMaterial({
-      color: 0x0c7a6c,
-      roughness: 0.5,
-    })
-    const tvBezelMaterial = new THREE.MeshStandardMaterial({
-      color: 0x9fb3a6,
-      roughness: 0.6,
-    })
-    for (const material of [
-      tvRoomWallMaterial,
-      tvRoomCeilingMaterial,
-      tvRoomFloorMaterial,
-      tvRoomWoodMaterial,
-      tvBodyMaterial,
-      tvTrimMaterial,
-      tvBezelMaterial,
-    ]) {
-      material.lightsNode = tvRoomLights
-    }
-
-    const tvRoomFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(tvRoomDepth, tvRoomWidth),
-      tvRoomFloorMaterial,
-    )
-    tvRoomFloor.rotation.x = -Math.PI / 2
-    tvRoomFloor.position.set(farWallX + tvRoomDepth / 2, 0, tvRoomCenterZ)
-    const tvRoomCeiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(tvRoomDepth, tvRoomWidth),
-      tvRoomCeilingMaterial,
-    )
-    tvRoomCeiling.rotation.x = Math.PI / 2
-    tvRoomCeiling.position.set(farWallX + tvRoomDepth / 2, 3.2, tvRoomCenterZ)
-    this.scene.add(tvRoomFloor, tvRoomCeiling)
-
-    for (const [centerX, centerZ, length, turn, bottom] of [
-      [farWallX, tvRoomCenterZ, tvRoomWidth, Math.PI / 2, 0],
-      [farWallX + tvRoomDepth / 2, tvRoomMinZ, tvRoomDepth, 0, 0],
-      [
-        doorWallX - 0.005,
-        (tvRoomMinZ + tvRoomDoorZ - 0.5) / 2,
-        tvRoomDoorZ - 0.5 - tvRoomMinZ,
-        -Math.PI / 2,
-        0,
-      ],
-      [
-        doorWallX - 0.005,
-        (tvRoomDoorZ + 0.5 + tvRoomMaxZ) / 2,
-        tvRoomMaxZ - tvRoomDoorZ - 0.5,
-        -Math.PI / 2,
-        0,
-      ],
-      [doorWallX - 0.005, tvRoomDoorZ, 1, -Math.PI / 2, 2.1],
-    ]) {
-      const tvRoomWall = new THREE.Mesh(
-        new THREE.PlaneGeometry(length, 3.2 - bottom),
-        tvRoomWallMaterial,
-      )
-      tvRoomWall.position.set(centerX, (3.2 + bottom) / 2, centerZ)
-      tvRoomWall.rotation.y = turn
-      this.scene.add(tvRoomWall)
-    }
-
-    for (const side of [-1, 1]) {
-      const doorJamb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 2.1, 0.06),
-        doorFrameMaterial,
-      )
-      doorJamb.position.set(doorWallX, 1.05, tvRoomDoorZ + side * 0.53)
-      this.scene.add(doorJamb)
-    }
-    const doorHead = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.06, 1.12),
-      doorFrameMaterial,
-    )
-    doorHead.position.set(doorWallX, 2.13, tvRoomDoorZ)
-    this.scene.add(doorHead)
-
-    const doorLeafIndex = this.doorLeaves.length
-    const doorLeaf = new THREE.Group()
-    doorLeaf.position.set(doorWallX, 0, tvRoomDoorZ - 0.5)
-    this.scene.add(doorLeaf)
-    this.doorLeaves.push({
-      group: doorLeaf,
-      swing: -Math.PI / 2,
-      open: false,
-      collider: new THREE.Box3(
-        new THREE.Vector3(doorWallX - 0.05, 0, tvRoomDoorZ - 0.5),
-        new THREE.Vector3(doorWallX + 0.05, 3.2, tvRoomDoorZ + 0.5),
-      ),
-    })
-    const doorSlab = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 2.1, 0.98),
-      tvRoomWoodMaterial,
-    )
-    doorSlab.position.set(0, 1.05, 0.5)
-    const doorParts: THREE.Mesh[] = [doorSlab]
-    for (const side of [-1, 1]) {
-      const doorKnob = new THREE.Mesh(
-        new THREE.SphereGeometry(0.035, 12, 8),
-        doorFrameMaterial,
-      )
-      doorKnob.position.set(side * 0.05, 1, 0.88)
-      doorParts.push(doorKnob)
-    }
-    for (const doorPart of doorParts) {
-      doorPart.userData = { toggle: "door", leaf: doorLeafIndex }
-      doorLeaf.add(doorPart)
-      this.swatches.push(doorPart)
-    }
-
-    const bookcaseX = farWallX + 0.3
-    const bookcaseSpinePlacements: THREE.Matrix4[] = []
-    const bookcaseBasePlacements: THREE.Matrix4[] = []
-    const bookcaseBoardPlacements: THREE.Matrix4[] = []
-    const bookcaseEndPanelPlacements: THREE.Matrix4[] = []
-    for (const [bookcaseStartZ, endcap] of [
-      [tvRoomMinZ + bookcaseGap, "front"],
-      [tvRoomMaxZ - bookcaseGap - bookcaseLength, "back"],
-    ] as const) {
-      const bookcaseCenterZ = bookcaseStartZ + bookcaseLength / 2
-      bookcaseSpinePlacements.push(
-        new THREE.Matrix4().makeTranslation(bookcaseX, 1.025, bookcaseCenterZ),
-      )
-      bookcaseBasePlacements.push(
-        new THREE.Matrix4().makeTranslation(bookcaseX, 0.11, bookcaseCenterZ),
-      )
-      for (const end of [-1, 1]) {
-        bookcaseEndPanelPlacements.push(
-          new THREE.Matrix4().makeTranslation(
-            bookcaseX,
-            1.025,
-            bookcaseCenterZ + end * (bookcaseLength / 2 + 0.04),
-          ),
-        )
-      }
-      const rows: Slot[][] = []
-      for (const level of levels) {
-        bookcaseBoardPlacements.push(
-          new THREE.Matrix4().makeTranslation(
-            bookcaseX + 0.2325,
-            level - 0.015,
-            bookcaseCenterZ,
-          ),
-        )
-        const row: Slot[] = []
-        for (let index = 0; index < this.bay; index++) {
-          row.push({
-            position: new THREE.Vector3(
-              bookcaseX + 0.2446,
-              level + 0.092,
-              bookcaseStartZ + this.slotWidth * (index + 0.5),
-            ),
-            facing: new THREE.Vector3(1, 0, 0),
-          })
-        }
-        rows.push(row)
-      }
-      runs.push({
-        levels: rows,
-        order: buildRunOrder(rows),
-        fill: buildRunOrder(rows),
-        readsAlongFill: true,
-        aisle: null,
-        side: "left",
-        unit: null,
-        endcap,
-      })
-    }
-    this.shelves.push(
-      this.buildInstanced(
-        new THREE.BoxGeometry(0.33, 2.05, bookcaseLength),
-        tvRoomWoodMaterial,
-        bookcaseSpinePlacements,
-      ),
-      this.buildInstanced(
-        new THREE.BoxGeometry(0.6, 0.22, bookcaseLength),
-        tvRoomWoodMaterial,
-        bookcaseBasePlacements,
-      ),
-      this.buildInstanced(
-        new THREE.BoxGeometry(0.135, 0.03, bookcaseLength),
-        tvRoomWoodMaterial,
-        bookcaseBoardPlacements,
-      ),
-      this.buildInstanced(
-        new THREE.BoxGeometry(0.6, 2.05, 0.08),
-        tvRoomWoodMaterial,
-        bookcaseEndPanelPlacements,
-      ),
-    )
-
-    const tv = new THREE.Group()
-    const tvBody = new THREE.Mesh(
-      new RoundedBoxGeometry(2.4, 1.6, 0.9, 4, 0.15),
-      tvBodyMaterial,
-    )
-    tvBody.position.y = 1.1
-    tvBody.userData = { toggle: "tv" }
-    tv.add(tvBody)
-    const tvBezel = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.04, 1.29),
-      tvBezelMaterial,
-    )
-    tvBezel.position.set(0, 1.1, 0.451)
-    tv.add(tvBezel)
-    const tvScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.9, 1.15),
-      this.tvTrailerPlayer.tvBlackScreenMaterial,
-    )
-    tvScreen.position.set(0, 1.1, 0.452)
-    tvScreen.userData = { toggle: "tv" }
-    tv.add(tvScreen)
-    this.tvTrailerPlayer.tvScreen = tvScreen
-    for (const side of [-1, 1]) {
-      const tvLeg = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.34, 0.18),
-        tvTrimMaterial,
-      )
-      tvLeg.position.set(side * 0.8, 0.15, 0)
-      tvLeg.rotation.z = side * 0.35
-      tv.add(tvLeg)
-      const antennaLean = side * 0.6
-      const antennaRod = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 0.85).translate(0, 0.425, 0),
-        tvTrimMaterial,
-      )
-      antennaRod.position.set(0, 1.9, 0)
-      antennaRod.rotation.z = antennaLean
-      tv.add(antennaRod)
-      const antennaTip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.06, 12, 8),
-        tvTrimMaterial,
-      )
-      antennaTip.position.set(
-        -Math.sin(antennaLean) * 0.85,
-        1.9 + Math.cos(antennaLean) * 0.85,
-        0,
-      )
-      tv.add(antennaTip)
-    }
-    const antennaBase = new THREE.Mesh(
-      new THREE.SphereGeometry(0.12, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      tvTrimMaterial,
-    )
-    antennaBase.position.set(0, 1.9, 0)
-    tv.add(antennaBase)
-    tv.position.set(farWallX + 0.55, 0, tvRoomCenterZ)
-    tv.rotation.y = Math.PI / 2
-    this.scene.add(tv)
-    this.swatches.push(tvBody, tvScreen)
-    this.couchCaseSlot = {
-      position: new THREE.Vector3(farWallX + 3.12, 0.46, tvRoomCenterZ - 0.45),
-      facing: new THREE.Vector3(0, 1, 0),
-    }
-    const tvTitleSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.8, 0.45),
-      new THREE.MeshBasicMaterial({ toneMapped: false }),
-    )
-    tvTitleSign.position.set(farWallX + 0.7, 2.155, tvRoomCenterZ)
-    tvTitleSign.rotation.y = Math.PI / 2
-    tvTitleSign.visible = false
-    tvTitleSign.layers.disableAll()
-    tvTitleSign.userData = { toggle: "tv-title" }
-    this.swatches.push(tvTitleSign)
-    this.scene.add(tvTitleSign)
-    this.tvTitleSign = tvTitleSign
-
-    for (const [toggle, label, controlZ] of [
-      ["tv-back", "<< 10s", 0.45],
-      ["tv-pause", "Pause", 0],
-      ["tv-forward", "10s >>", -0.45],
-    ] as const) {
-      const tvVideoControl = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.4, 0.125),
-        new THREE.MeshBasicMaterial({ map: createLabelTexture(label) }),
-      )
-      tvVideoControl.position.set(
-        farWallX + 1.02,
-        0.38,
-        tvRoomCenterZ + controlZ,
-      )
-      tvVideoControl.rotation.y = Math.PI / 2
-      tvVideoControl.userData = { toggle }
-      tvVideoControl.visible = false
-      tvVideoControl.layers.disableAll()
-      this.scene.add(tvVideoControl)
-      this.swatches.push(tvVideoControl)
-      this.tvTrailerPlayer.tvVideoControls.push(tvVideoControl)
-      if (toggle === "tv-pause") {
-        this.tvTrailerPlayer.tvPauseButton = tvVideoControl
-      }
-    }
-
-    for (const [toggle, label, buttonX, buttonZ, buttonWidth] of [
-      ["trailer-counter", "Take it to the Counter", 2.045, 0.22, 0.62],
-      ["tv-stop", "Stop", 2.045, -0.33, 0.36],
-      ["trailer-previous", "Previous", 1.805, 0.3, 0.5],
-      ["trailer-next", "Next", 1.805, -0.3, 0.5],
-    ] as const) {
-      const tvTrailerButton = new THREE.Mesh(
-        new THREE.PlaneGeometry(buttonWidth, buttonWidth * 0.3125),
-        new THREE.MeshBasicMaterial({ map: createLabelTexture(label) }),
-      )
-      tvTrailerButton.position.set(
-        farWallX + buttonX,
-        0.395,
-        tvRoomCenterZ + buttonZ,
-      )
-      tvTrailerButton.rotation.set(-Math.PI / 2, 0, Math.PI / 2)
-      tvTrailerButton.userData = { toggle }
-      this.scene.add(tvTrailerButton)
-      this.swatches.push(tvTrailerButton)
-      if (toggle === "tv-stop") continue
-      tvTrailerButton.visible = false
-      tvTrailerButton.layers.disableAll()
-      this.tvTrailerPlayer.tvTrailerButtons.push(tvTrailerButton)
-    }
-
-    for (const [minX, minZ, maxX, maxZ] of [
-      [farWallX - 0.2, tvRoomMinZ - 0.2, farWallX, tvRoomMaxZ + 0.2],
-      [farWallX - 0.2, tvRoomMinZ - 0.2, doorWallX, tvRoomMinZ],
-      [farWallX - 0.2, tvRoomMaxZ, doorWallX, tvRoomMaxZ + 0.2],
-      [
-        farWallX,
-        tvRoomMinZ + bookcaseGap - 0.08,
-        farWallX + 0.6,
-        tvRoomMinZ + bookcaseGap + bookcaseLength + 0.08,
-      ],
-      [
-        farWallX,
-        tvRoomMaxZ - bookcaseGap - bookcaseLength - 0.08,
-        farWallX + 0.6,
-        tvRoomMaxZ - bookcaseGap + 0.08,
-      ],
-      [farWallX + 0.1, tvRoomCenterZ - 1.2, farWallX + 1, tvRoomCenterZ + 1.2],
-      [
-        farWallX + 1.66,
-        tvRoomCenterZ - 0.6,
-        farWallX + 2.19,
-        tvRoomCenterZ + 0.6,
-      ],
-      [
-        farWallX + 2.85,
-        tvRoomCenterZ - 1.1,
-        farWallX + 3.63,
-        tvRoomCenterZ + 1.1,
-      ],
-      [
-        couchCenterX - 0.265,
-        tvRoomCenterZ - 1.73,
-        couchCenterX + 0.265,
-        tvRoomCenterZ - 1.2,
-      ],
-      [
-        couchCenterX - 0.265,
-        tvRoomCenterZ + 1.2,
-        couchCenterX + 0.265,
-        tvRoomCenterZ + 1.73,
-      ],
-    ]) {
-      this.colliders.push(
-        new THREE.Box3(
-          new THREE.Vector3(minX, 0, minZ),
-          new THREE.Vector3(maxX, 3.2, maxZ),
-        ),
-      )
-    }
-
-    this.rain?.tvRoomRainRoof.set(
-      new THREE.Vector2(farWallX, tvRoomMinZ),
-      new THREE.Vector2(doorWallX, tvRoomMaxZ),
-    )
-    void this.loadTvRoomFurniture(farWallX, tvRoomCenterZ, tvRoomLights)
-  }
-
-  // TODO: Validate
-  /**
-   * Load the couch, coffee table, side tables, and table lamps into the TV
-   * room, lit only by the TV room lights with the lamp shades glowing.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private async loadTvRoomFurniture(
-    farWallX: number,
-    tvRoomCenterZ: number,
-    tvRoomLights: ReturnType<typeof lights>,
-  ) {
-    const furniture = await new GLTFLoader().loadAsync(tvRoomFurnitureUrl)
-    if (this.disposed) return
-    furniture.scene.traverse((object) => {
-      const mesh = object as THREE.Mesh
-      if (!mesh.isMesh) return
-      const material = mesh.material as THREE.MeshStandardMaterial
-      material.lightsNode = tvRoomLights
-      if (material.name === "lamp_shade") {
-        material.emissive.set(0xffd9a0)
-        material.emissiveMap = material.map
-        material.emissiveIntensity = 0.8
-      }
-    })
-    furniture.scene.traverse((object) => {
-      object.frustumCulled = false
-    })
-    await this.renderer.compileAsync(furniture.scene, this.camera, this.scene)
-    if (this.disposed) return
-    furniture.scene.traverse((object) => {
-      object.frustumCulled = true
-    })
-    const couch = furniture.scene.getObjectByName("couch")
-    const coffeeTable = furniture.scene.getObjectByName("coffee_table")
-    const sideTable = furniture.scene.getObjectByName("side_table")
-    const lamp = furniture.scene.getObjectByName("lamp")
-    if (!couch || !coffeeTable || !sideTable || !lamp) return
-    couch.position.set(farWallX + 3.17, 0, tvRoomCenterZ)
-    couch.rotation.y = -Math.PI / 2
-    couch.traverse((object) => {
-      const mesh = object as THREE.Mesh
-      if (!mesh.isMesh) return
-      mesh.userData = { toggle: "couch" }
-      this.swatches.push(mesh)
-    })
-    this.couchSeatedPosition.set(farWallX + 3.1, 1.15, tvRoomCenterZ)
-    this.couchStandingPosition.set(farWallX + 2.52, 1.65, tvRoomCenterZ)
-    this.couchLookTarget.set(farWallX + 1, 1.1, tvRoomCenterZ)
-    coffeeTable.position.set(farWallX + 1.925, 0, tvRoomCenterZ)
-    coffeeTable.rotation.y = Math.PI / 2
-    this.scene.add(couch, coffeeTable)
-    for (const side of [-1, 1]) {
-      const sideTableCopy = sideTable.clone()
-      sideTableCopy.position.set(
-        farWallX + 3.24,
-        0,
-        tvRoomCenterZ + side * 1.465,
-      )
-      const lampCopy = lamp.clone()
-      lampCopy.position.set(farWallX + 3.24, 0.39, tvRoomCenterZ + side * 1.465)
-      this.scene.add(sideTableCopy, lampCopy)
-    }
   }
 
   // TODO: Validate
@@ -2438,7 +1498,7 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   private moveLights() {
-    this.forest?.setCameraPosition(this.camera.position)
+    this.outdoors?.setCameraPosition(this.camera.position)
     if (this.lampPool.length === 0) return
     const kept = this.lampPool.length + 1
     const chosen: number[] = []
@@ -4045,104 +3105,7 @@ export class VideoStore {
 
   // TODO: Validate
   setRain(drops: number, speed: number) {
-    this.rain?.setRain(drops, speed)
-  }
-
-  // TODO: Validate
-  /**
-   * Flatten the terrain around the store and lot, blending back to the original
-   * heights over the blend distance, and recompute its normals and height
-   * range.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private levelTerrain(
-    terrain: TerrainGenerator,
-    clearX: number,
-    clearBack: number,
-    clearFront: number,
-    blend: number,
-  ) {
-    const { heights, gridSize: grid, geometry, minY: base } = terrain
-    if (!heights || !grid || !geometry || base === undefined) return
-    const segments = grid - 1
-    const size = terrain.parameters.size
-    const half = size / 2
-    const cellSize = size / segments
-
-    for (let indexZ = 0; indexZ < grid; indexZ++) {
-      const worldZ = (indexZ / segments) * size - half
-      const outsideZ = Math.max(clearBack - worldZ, worldZ - clearFront)
-      for (let indexX = 0; indexX < grid; indexX++) {
-        const worldX = (indexX / segments) * size - half
-        const outsideX = Math.abs(worldX) - clearX
-        const ramp = Math.min(
-          1,
-          Math.max(0, Math.max(outsideX, outsideZ)) / blend,
-        )
-        const offset = indexZ * grid + indexX
-        heights[offset] =
-          (heights[offset] - base) * ramp * ramp * (3 - 2 * ramp)
-      }
-    }
-
-    const position = geometry.getAttribute("position")
-    const normal = geometry.getAttribute("normal")
-    let lowest = Infinity
-    let highest = -Infinity
-    for (let indexZ = 0; indexZ < grid; indexZ++) {
-      const back = Math.max(0, indexZ - 1)
-      const front = Math.min(grid - 1, indexZ + 1)
-      for (let indexX = 0; indexX < grid; indexX++) {
-        const offset = indexZ * grid + indexX
-        const height = heights[offset]
-        position.setY(offset, height)
-        const left = Math.max(0, indexX - 1)
-        const right = Math.min(grid - 1, indexX + 1)
-        const slopeX =
-          (heights[indexZ * grid + left] - heights[indexZ * grid + right]) /
-          ((right - left) * cellSize)
-        const slopeZ =
-          (heights[back * grid + indexX] - heights[front * grid + indexX]) /
-          ((front - back) * cellSize)
-        const length = Math.hypot(slopeX, 1, slopeZ)
-        normal.setXYZ(offset, slopeX / length, 1 / length, slopeZ / length)
-        if (height < lowest) lowest = height
-        if (height > highest) highest = height
-      }
-    }
-    position.needsUpdate = true
-    normal.needsUpdate = true
-    geometry.computeBoundingSphere()
-    terrain.minY = lowest
-    terrain.maxY = highest
-    terrain.minHeight.value = lowest
-    terrain.maxHeight.value = highest
-  }
-
-  // TODO: Validate
-  /**
-   * Make outdoor materials in the group ignore fog and emissive glow and light
-   * them only by the sky and moon.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private dressOutdoors(group: THREE.Object3D) {
-    group.traverse((object) => {
-      const mesh = object as THREE.Mesh
-      if (!mesh.isMesh) return
-      const materials = Array.isArray(mesh.material)
-        ? mesh.material
-        : [mesh.material]
-      for (const material of materials) {
-        if (this.dressed.has(material)) continue
-        this.dressed.add(material)
-        const lit = material as THREE.MeshStandardMaterial & { fog: boolean }
-        lit.fog = false
-        lit.emissive?.setHex(0x000000)
-        lit.lightsNode = lights([this.skyLight, this.moonLight])
-      }
-    })
+    this.outdoors?.rain.setRain(drops, speed)
   }
 
   // TODO: Validate
@@ -4154,12 +3117,12 @@ export class VideoStore {
   setOutdoorLights(level: number) {
     this.moonLight.intensity = level * 0.55
     this.skyLight.intensity = level * 0.5
-    if (this.poolMaterial) this.poolMaterial.opacity = level * 0.25
+    this.outdoors?.setPoolLightLevel(level)
   }
 
   // TODO: Validate
   setCheatCode(code: string) {
-    this.parkingLot?.setCheatCode(code)
+    this.outdoors?.parkingLot.setCheatCode(code)
   }
 
   // TODO: Validate
@@ -4184,7 +3147,7 @@ export class VideoStore {
     for (const batches of this.runBatches.values()) {
       for (const { mesh } of batches) mesh.computeBoundingSphere()
     }
-    this.parkingLot?.setAskew(this.askew)
+    this.outdoors?.parkingLot.setAskew(this.askew)
   }
 
   // TODO: Validate
@@ -4230,7 +3193,7 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   setFps(visible: boolean) {
-    this.statsPanel.style.display = visible ? "flex" : "none"
+    this.statsOverlay.setVisible(visible)
   }
 
   // TODO: Validate
@@ -4924,7 +3887,7 @@ export class VideoStore {
   private tick = () => {
     if (this.disposed) return
     this.animationHandle = requestAnimationFrame(this.tick)
-    this.stats.update()
+    this.statsOverlay.countFrame()
     const rawDelta = this.clock.getDelta()
     if (rawDelta > 0.03) {
       console.warn(`[store] frame gap ${(rawDelta * 1000).toFixed(1)} ms`)
@@ -4945,8 +3908,7 @@ export class VideoStore {
       }
       if (!this.touch) this.updateFocus()
     }
-    this.rain?.fallRain(delta)
-    this.parkingLot?.animateDeala(delta)
+    this.outdoors?.animate(delta)
     for (const leaf of this.doorLeaves) {
       const target = leaf.open ? leaf.swing : 0
       const turn = leaf.group.rotation.y
@@ -4964,16 +3926,10 @@ export class VideoStore {
     this.renderer.info.reset()
     this.timed("render", () => this.renderer.render(this.scene, this.camera))
     this.tvTrailerPlayer.render(this.camera)
-    const now = performance.now()
-    if (now - this.drawCallsShownAt > 500) {
-      this.drawCallsShownAt = now
-      const drawCalls = this.renderer.info.render.drawCalls
-      this.drawCallPeak = Math.max(this.drawCallPeak, drawCalls)
-      this.drawCallPanel.update(drawCalls, Math.max(this.drawCallPeak * 1.2, 1))
-      if (this.statsPanel.style.display !== "none") {
-        this.distancePanel.textContent = this.pointedReadout() ?? "– m"
-      }
-    }
+    this.statsOverlay.showFrameDetails(
+      this.renderer.info.render.drawCalls,
+      () => this.pointedReadout(),
+    )
   }
 
   // TODO: Validate
@@ -5029,11 +3985,7 @@ export class VideoStore {
     this.floorMaterial.map = createCarpetTexture(hue)
     this.floorMaterial.map.repeat.copy(this.carpetRepeat)
     this.floorMaterial.needsUpdate = true
-    if (!this.tvRoomFloorMaterial) return
-    this.tvRoomFloorMaterial.map?.dispose()
-    this.tvRoomFloorMaterial.map = createCarpetTexture(hue)
-    this.tvRoomFloorMaterial.map.repeat.copy(this.tvRoomCarpetRepeat)
-    this.tvRoomFloorMaterial.needsUpdate = true
+    this.tvRoom?.setCarpetHue(hue)
   }
 
   // TODO: Validate
@@ -5062,10 +4014,7 @@ export class VideoStore {
     this.woodMaterial.lightGrainColor.set(color)
     this.woodMaterial.darkGrainColor.set(color).multiplyScalar(0.85)
     this.woodFallback?.color.set(color)
-    if (!this.tvRoomWoodMaterial) return
-    this.tvRoomWoodMaterial.lightGrainColor.set(color)
-    this.tvRoomWoodMaterial.darkGrainColor.set(color).multiplyScalar(0.85)
-    this.tvRoomWoodFallback?.color.set(color)
+    this.tvRoom?.setWoodColor(color)
   }
 
   // TODO: Validate
@@ -5367,12 +4316,7 @@ export class VideoStore {
         material.dispose()
       }
     })
-    this.parkingLot?.dispose()
-    this.sidewalk?.dispose()
-    this.trees?.dispose()
-    this.forest?.dispose()
-    this.terrain?.dispose()
-    this.lamps?.dispose()
+    this.outdoors?.dispose()
     for (const mesh of this.instanced) mesh.dispose()
     for (const mesh of this.casePool) {
       const material = mesh.userData.material as THREE.Material | undefined
@@ -5388,8 +4332,8 @@ export class VideoStore {
     this.stripGeometry.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
-    for (const tvRoomLamp of this.tvRoomLamps) tvRoomLamp.dispose()
+    this.tvRoom?.dispose()
     this.tvTrailerPlayer.dispose()
-    this.statsPanel.remove()
+    this.statsOverlay.dispose()
   }
 }

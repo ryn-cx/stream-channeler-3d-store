@@ -14,9 +14,10 @@ import {
   type StoreFilters,
 } from "./StoreFilters"
 import { configureStoreBackend, type StoreBackend } from "./storeBackend"
+import { baySlots, shelfSlots } from "./storeLayout"
 import { pickStock, type StoreMetadata, type StoreStock } from "./storeStock"
 import { VideoStoreCanvas } from "./VideoStoreCanvas"
-import { baySlots, shelfSlots, type VideoStore } from "./videoStore"
+import type { VideoStore } from "./videoStore"
 
 // TODO: Validate
 /**

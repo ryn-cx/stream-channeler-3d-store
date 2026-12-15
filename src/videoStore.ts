@@ -3622,89 +3622,121 @@ export class VideoStore {
    * TODO: Warning: This docstring was AI generated.
    */
   private trigger(mesh: THREE.Mesh) {
-    if (mesh.userData.toggle === "filters") {
-      if (!this.touch) this.exit()
-      this.callbacks.onFilters()
-      return
-    }
-    if (mesh.userData.toggle === "door") {
-      const leaf = this.doorLeaves[mesh.userData.leaf as number]
-      const position = this.camera.position
-      if (
-        leaf.open &&
-        this.playerMovement.overlaps(leaf.collider, position.x, position.z)
-      ) {
-        return
-      }
-      leaf.open = !leaf.open
-      return
-    }
-    if (mesh.userData.toggle === "counter-covers") {
-      for (const held of this.counterCases) this.queueImage(held)
-      for (let concurrent = 0; concurrent < 32; concurrent++)
-        this.coverDownloadQueue.nextImage()
-      return
-    }
-    if (mesh.userData.toggle === "create-channel") {
-      if (!this.touch) this.exit()
-      this.callbacks.onChannelAction("create")
-      return
-    }
-    if (mesh.userData.toggle === "add-channel") {
-      if (!this.touch) this.exit()
-      this.callbacks.onChannelAction("add")
-      return
-    }
-    if (mesh.userData.toggle === "tv") {
-      this.tvTrailerPlayer.startTvVideo()
-      return
-    }
-    if (mesh.userData.toggle === "tv-title") {
-      if (!this.couchCaseTitle) return
-      if (!this.touch) this.exit()
-      this.callbacks.onActivate(this.couchCaseTitle)
-      return
-    }
-    if (mesh.userData.toggle === "tv-back") {
-      this.tvTrailerPlayer.seekTvVideo(-10)
-      return
-    }
-    if (mesh.userData.toggle === "tv-forward") {
-      this.tvTrailerPlayer.seekTvVideo(10)
-      return
-    }
-    if (mesh.userData.toggle === "tv-pause") {
-      this.tvTrailerPlayer.toggleTvVideoPaused()
-      return
-    }
-    if (mesh.userData.toggle === "tv-stop") {
-      this.tvTrailerPlayer.stopTvVideo()
-      this.showCouchCase(null)
-      return
-    }
-    if (mesh.userData.toggle === "trailer-next") {
-      this.tvTrailerPlayer.stepTvTrailer(1)
-      return
-    }
-    if (mesh.userData.toggle === "trailer-previous") {
-      this.tvTrailerPlayer.stepTvTrailer(-1)
-      return
-    }
-    if (mesh.userData.toggle === "trailer-counter") {
-      const shownTrailer = this.tvTrailerPlayer.shownTvTrailer()
-      if (shownTrailer) this.callbacks.onTakeToCounter(shownTrailer.title)
-      return
-    }
-    if (mesh.userData.toggle === "couch") {
-      this.playerMovement.sitOnCouch()
-      this.camera.position.copy(this.couchSeatedPosition)
-      this.camera.lookAt(this.couchLookTarget)
+    const toggleAction = this.toggleActions.get(
+      mesh.userData.toggle as string | undefined,
+    )
+    if (toggleAction) {
+      toggleAction(mesh)
       return
     }
     const runIndex = mesh.userData.run as number
     if (this.revealedRuns.has(runIndex)) this.conceal(runIndex)
     else this.reveal(runIndex)
   }
+
+  // TODO: Validate
+  /**
+   * Leave pointer lock before a dialog opens on desktop. Touch controls stay
+   * active because they do not lock the pointer.
+   *
+   * TODO: Warning: This docstring was AI generated.
+   */
+  private leaveControlsForDialog() {
+    if (!this.touch) this.exit()
+  }
+
+  // TODO: Validate
+  /**
+   * The action for each clickable mesh's `userData.toggle` value. Meshes
+   * without a toggle are cover loader buttons, which `trigger` handles itself.
+   *
+   * TODO: Warning: This docstring was AI generated.
+   */
+  private toggleActions = new Map<
+    string | undefined,
+    (mesh: THREE.Mesh) => void
+  >([
+    [
+      "filters",
+      () => {
+        this.leaveControlsForDialog()
+        this.callbacks.onFilters()
+      },
+    ],
+    [
+      "door",
+      (mesh) => {
+        const leaf = this.doorLeaves[mesh.userData.leaf as number]
+        const position = this.camera.position
+        // A door that the player stands in cannot close on them.
+        if (
+          leaf.open &&
+          this.playerMovement.overlaps(leaf.collider, position.x, position.z)
+        ) {
+          return
+        }
+        leaf.open = !leaf.open
+      },
+    ],
+    [
+      "counter-covers",
+      () => {
+        for (const held of this.counterCases) this.queueImage(held)
+        for (let concurrent = 0; concurrent < 32; concurrent++)
+          this.coverDownloadQueue.nextImage()
+      },
+    ],
+    [
+      "create-channel",
+      () => {
+        this.leaveControlsForDialog()
+        this.callbacks.onChannelAction("create")
+      },
+    ],
+    [
+      "add-channel",
+      () => {
+        this.leaveControlsForDialog()
+        this.callbacks.onChannelAction("add")
+      },
+    ],
+    ["tv", () => this.tvTrailerPlayer.startTvVideo()],
+    [
+      "tv-title",
+      () => {
+        if (!this.couchCaseTitle) return
+        this.leaveControlsForDialog()
+        this.callbacks.onActivate(this.couchCaseTitle)
+      },
+    ],
+    ["tv-back", () => this.tvTrailerPlayer.seekTvVideo(-10)],
+    ["tv-forward", () => this.tvTrailerPlayer.seekTvVideo(10)],
+    ["tv-pause", () => this.tvTrailerPlayer.toggleTvVideoPaused()],
+    [
+      "tv-stop",
+      () => {
+        this.tvTrailerPlayer.stopTvVideo()
+        this.showCouchCase(null)
+      },
+    ],
+    ["trailer-next", () => this.tvTrailerPlayer.stepTvTrailer(1)],
+    ["trailer-previous", () => this.tvTrailerPlayer.stepTvTrailer(-1)],
+    [
+      "trailer-counter",
+      () => {
+        const shownTrailer = this.tvTrailerPlayer.shownTvTrailer()
+        if (shownTrailer) this.callbacks.onTakeToCounter(shownTrailer.title)
+      },
+    ],
+    [
+      "couch",
+      () => {
+        this.playerMovement.sitOnCouch()
+        this.camera.position.copy(this.couchSeatedPosition)
+        this.camera.lookAt(this.couchLookTarget)
+      },
+    ],
+  ])
 
   // TODO: Validate
   setTvTrailers(tvTrailers: Array<{ title: StoreTitle; url: string }>) {

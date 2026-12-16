@@ -4,6 +4,9 @@ import type { StoreImage } from "./storeTypes"
 
 export type StoreTitle = {
   id: string
+  // The TMDB title the case's title links to, which is what opening the case
+  // shows. Shelves saved before this was added do not have it.
+  tmdbTitleId?: string | null
   name: string
   year: number | null
   tmdbScore: number | null

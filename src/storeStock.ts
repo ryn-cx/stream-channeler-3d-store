@@ -22,6 +22,7 @@ export const pickStock = (
     const information = title[metadata] ?? title.tmdb
     return {
       id: title.id,
+      tmdbTitleId: title.tmdb_title_id,
       name: information.name || "Untitled",
       year: information.year,
       tmdbScore: title.tmdb_score,

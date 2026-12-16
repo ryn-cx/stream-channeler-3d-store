@@ -25,6 +25,7 @@ export type StoreStockTitleInformation = {
 
 export type StoreStockTitle = {
   id: string
+  tmdb_title_id?: string | null
   tmdb_score: number | null
   tmdb_popularity: number | null
   imdb_id: string | null

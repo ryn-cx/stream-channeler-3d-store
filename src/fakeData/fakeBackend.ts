@@ -1,8 +1,10 @@
 // TODO: Validate
 import type { StoreBackend } from "../storeBackend"
+import type { StoreMetadata } from "../storeStock"
 import type {
   StoreChannel,
   StoreLanguage,
+  StoreShelfTitle,
   StoreStockTitle,
 } from "../storeTypes"
 import { generateTestTitles } from "./fakeTitles"
@@ -45,6 +47,42 @@ const countLanguages = (
     name: englishLanguageNames.of(languageCode) ?? null,
     title_count: titleCount,
   }))
+}
+
+// TODO: Validate
+/**
+ * Return the fake title as a real server returns it for a 3D store, with the
+ * chosen metadata and one URL per image.
+ *
+ * TODO: Warning: This docstring was AI generated.
+ */
+const shelfTitle = (
+  stockTitle: StoreStockTitle,
+  metadata: StoreMetadata,
+): StoreShelfTitle => {
+  const information = stockTitle[metadata] ?? stockTitle.tmdb
+  return {
+    id: stockTitle.id,
+    tmdb_title_id: stockTitle.tmdb_title_id ?? null,
+    name: information.name,
+    year: information.year,
+    media_type: information.media_type,
+    languages: information.languages,
+    genres: information.genres,
+    image_url: information.thumbnail?.urls.w154 ?? null,
+    logo_url: information.logo?.urls.w154 ?? null,
+    is_poster: information.is_poster,
+    tmdb_score: stockTitle.tmdb_score,
+    tmdb_popularity: stockTitle.tmdb_popularity,
+    imdb_score: stockTitle.imdb_score,
+    imdb_popularity_rank: stockTitle.imdb_popularity_rank,
+    original_language: stockTitle.original_language,
+    subtitle_languages: stockTitle.subtitle_languages,
+    season_count: stockTitle.season_count,
+    episode_count: stockTitle.episode_count,
+    release_date: stockTitle.release_date,
+    trailer_url: stockTitle.trailer_url ?? null,
+  }
 }
 
 // TODO: Validate
@@ -93,7 +131,8 @@ export const createTestBackend = ({
     fetchSubtitleLanguages: async () =>
       countLanguages(stock, (stockTitle) => stockTitle.subtitle_languages),
     // TODO: Validate
-    storeImageUrl: (image, size) => image?.urls[size] ?? null,
+    storeImageUrl: (image, size) =>
+      typeof image === "string" ? image : (image?.urls[size] ?? null),
     // TODO: Validate
     channelsAvailable: () => true,
     // TODO: Validate
@@ -119,9 +158,9 @@ export const createTestBackend = ({
   }
 
   // TODO: Validate
-  const fetchStock = async () => {
+  const fetchStock = async (metadata: StoreMetadata) => {
     await waitMilliseconds(responseDelayMilliseconds)
-    return stock
+    return stock.map((stockTitle) => shelfTitle(stockTitle, metadata))
   }
 
   return { backend, fetchStock }

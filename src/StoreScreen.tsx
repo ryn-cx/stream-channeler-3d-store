@@ -15,7 +15,12 @@ import {
 } from "./StoreFilters"
 import { configureStoreBackend, type StoreBackend } from "./storeBackend"
 import { baySlots, shelfSlots } from "./storeLayout"
-import { pickStock, type StoreMetadata, type StoreStock } from "./storeStock"
+import {
+  type StoreMetadata,
+  type StoreShelf,
+  shelfStoreTitles,
+} from "./storeStock"
+import { fetchTitleDetail } from "./titleDetail"
 import { VideoStoreCanvas } from "./VideoStoreCanvas"
 import type { VideoStore } from "./videoStore"
 
@@ -113,13 +118,18 @@ export function StoreScreen({
   backend: StoreBackend
   storeKey: string
   storeName: string
-  fetchStock: () => Promise<StoreStock>
+  fetchStock: (metadata: StoreMetadata) => Promise<StoreShelf>
   emptyMessage: string
   back: React.ReactNode
   metadata?: StoreMetadata
   onMetadata?: (metadata: StoreMetadata) => void
 }) {
-  const [stock, setStock] = useState<StoreStock | null>(null)
+  // The downloaded titles and the metadata they were downloaded with, which stays
+  // the previous metadata while the titles of newly chosen metadata download.
+  const [stock, setStock] = useState<{
+    titles: StoreTitle[]
+    metadata: StoreMetadata
+  } | null>(null)
   const [filters, setFilters] = useState<StoreFilters | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [store, setStore] = useState<VideoStore | null>(null)
@@ -145,33 +155,51 @@ export function StoreScreen({
     null,
   )
   const fetchRef = useRef(fetchStock)
-  const metadataRef = useRef(metadata)
   const stockedKey = useRef<string | null>(null)
+  const filteredKey = useRef<string | null>(null)
+  const metadataToTitlesDownload = useRef(
+    new Map<StoreMetadata, Promise<StoreTitle[]>>(),
+  )
 
   configureStoreBackend(backend)
   fetchRef.current = fetchStock
-  metadataRef.current = metadata
 
   useEffect(() => {
     let cancelled = false
     if (stockedKey.current !== storeKey) {
       stockedKey.current = storeKey
+      metadataToTitlesDownload.current = new Map()
       setStock(null)
     }
 
     // TODO: Validate
     /**
-     * Download the store's stock and load its filters, starting from defaults
-     * that cover every title and applying any saved filters.
+     * Download the store's titles with the chosen metadata, once per metadata.
+     * The first time, also load the store's filters, starting from defaults that
+     * cover every title and applying any saved filters.
      *
      * TODO: Warning: This docstring was AI generated.
      */
     const stockShelves = async () => {
-      const shelved = await fetchRef.current()
+      const titlesDownloads = metadataToTitlesDownload.current
+      const titlesDownload =
+        titlesDownloads.get(metadata) ??
+        fetchRef.current(metadata).then(shelfStoreTitles)
+      titlesDownloads.set(metadata, titlesDownload)
+      let downloadedTitles: StoreTitle[]
+      try {
+        downloadedTitles = await titlesDownload
+      } catch (error) {
+        titlesDownloads.delete(metadata)
+        if (!cancelled) setFlash("The titles could not be downloaded")
+        throw error
+      }
       if (cancelled) return
-      setStock(shelved)
+      setStock({ titles: downloadedTitles, metadata })
+      if (filteredKey.current === storeKey) return
+      filteredKey.current = storeKey
       setFilters({
-        ...defaultFilters(pickStock(shelved, metadataRef.current)),
+        ...defaultFilters(downloadedTitles),
         ...readFilters(storeKey),
       })
     }
@@ -180,12 +208,10 @@ export function StoreScreen({
     return () => {
       cancelled = true
     }
-  }, [storeKey])
+  }, [storeKey, metadata])
 
-  const titles = useMemo(
-    () => (stock ? pickStock(stock, metadata) : null),
-    [stock, metadata],
-  )
+  const titles = stock?.titles ?? null
+  const stockedMetadata = stock?.metadata ?? metadata
 
   useEffect(() => {
     if (!store || !titles || !filters) return
@@ -193,8 +219,8 @@ export function StoreScreen({
   }, [store, titles, filters, design])
 
   useEffect(() => {
-    store?.setMetadata(metadata)
-  }, [store, metadata])
+    store?.setMetadata(stockedMetadata)
+  }, [store, stockedMetadata])
 
   useEffect(() => {
     if (!flash) return
@@ -289,6 +315,35 @@ export function StoreScreen({
 
   // TODO: Validate
   /**
+   * Replace the images of a title at the counter with the ones from its details,
+   * which have every size. The 2D shelf page shows the saved titles larger than a
+   * case on the shelf. The title keeps its small images when its details cannot be
+   * downloaded.
+   *
+   * TODO: Warning: This docstring was AI generated.
+   */
+  const saveCounterImages = async (title: StoreTitle) => {
+    if (typeof title.image !== "string") return
+    const detail = await fetchTitleDetail(title.id, stockedMetadata).catch(
+      () => null,
+    )
+    if (!detail) return
+    const counterWithFullImages = readCounter().map((entry) =>
+      entry.id === title.id
+        ? {
+            ...entry,
+            image:
+              (title.isPoster ? detail.poster : detail.backdrop) ?? entry.image,
+            logo: detail.logo ?? entry.logo,
+          }
+        : entry,
+    )
+    writeCounter(counterWithFullImages)
+    setCounter(counterWithFullImages)
+  }
+
+  // TODO: Validate
+  /**
    * Put the title at the counter, moving it to the end if it is already there,
    * and say how many titles are held.
    *
@@ -299,6 +354,7 @@ export function StoreScreen({
     writeCounter(next)
     setCounter(next)
     setFlash(`${title.name} is waiting at the counter · ${next.length} held`)
+    saveCounterImages(title)
   }
 
   const shelfFilter = useMemo(
@@ -315,8 +371,8 @@ export function StoreScreen({
     [shelved, shelfFilter, bay],
   )
   const filterKey = useMemo(
-    () => (filters ? `${metadata}:${JSON.stringify(filters)}` : ""),
-    [filters, metadata],
+    () => (filters ? `${stockedMetadata}:${JSON.stringify(filters)}` : ""),
+    [filters, stockedMetadata],
   )
 
   return (
@@ -341,7 +397,9 @@ export function StoreScreen({
       ) : (
         <div className="flex size-full flex-col items-center justify-center gap-3 px-6 text-center text-white/70">
           <span>
-            {stock.length > 0 ? "Nothing matches these filters." : emptyMessage}
+            {stock.titles.length > 0
+              ? "Nothing matches these filters."
+              : emptyMessage}
           </span>
         </div>
       )}
@@ -403,7 +461,7 @@ export function StoreScreen({
               : null
           }
           format={caseFormat}
-          metadata={metadata}
+          metadata={stockedMetadata}
           autoplayTrailers={design.autoplayTrailers}
           imageLogos={design.imageLogos}
           onClose={() => {

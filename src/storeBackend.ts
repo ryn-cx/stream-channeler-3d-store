@@ -15,7 +15,7 @@ export type StoreBackend = {
   fetchSpokenLanguages: () => Promise<StoreLanguage[]>
   fetchSubtitleLanguages: () => Promise<StoreLanguage[]>
   storeImageUrl: (
-    image: StoreImage | null | undefined,
+    image: StoreImage | string | null | undefined,
     size: StoreImageSize,
   ) => string | null
   channelsAvailable: () => boolean

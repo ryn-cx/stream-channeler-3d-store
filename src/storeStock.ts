@@ -1,8 +1,10 @@
 // TODO: Validate
 import type { StoreTitle } from "./caseTexture"
-import type { StoreStockTitle } from "./storeTypes"
+import type { StoreShelfTitle, StoreStockTitle } from "./storeTypes"
 
 export type StoreStock = StoreStockTitle[]
+
+export type StoreShelf = StoreShelfTitle[]
 
 export type StoreMetadata = "tmdb" | "source"
 
@@ -44,3 +46,35 @@ export const pickStock = (
       trailerUrl: title.trailer_url,
     }
   })
+
+// TODO: Validate
+/**
+ * Return the titles downloaded for a 3D store as store titles.
+ *
+ * TODO: Warning: This docstring was AI generated.
+ */
+export const shelfStoreTitles = (shelf: StoreShelf): StoreTitle[] =>
+  shelf.map((title) => ({
+    id: title.id,
+    tmdbTitleId: title.tmdb_title_id,
+    name: title.name || "Untitled",
+    year: title.year,
+    tmdbScore: title.tmdb_score,
+    tmdbPopularity: title.tmdb_popularity,
+    // The case viewer reads the IMDb id from the title's details.
+    imdbId: null,
+    imdbScore: title.imdb_score,
+    imdbPopularityRank: title.imdb_popularity_rank,
+    mediaType: title.media_type,
+    originalLanguage: title.original_language,
+    languages: title.languages,
+    subtitleLanguages: title.subtitle_languages,
+    image: title.image_url,
+    logo: title.logo_url,
+    isPoster: title.is_poster,
+    genres: title.genres,
+    episodeCount: title.episode_count,
+    seasonCount: title.season_count,
+    releaseDate: title.release_date,
+    trailerUrl: title.trailer_url,
+  }))

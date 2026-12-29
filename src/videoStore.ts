@@ -2623,8 +2623,11 @@ export class VideoStore {
 
   // TODO: Validate
   /**
-   * Download a title's image, or its poster or backdrop from the title details
-   * when full posters are on, and paint it onto a wall poster.
+   * Download a title's image and paint it onto a wall poster. The poster or
+   * backdrop comes from the title details when full posters are on, or when the
+   * title only has the URL of an image the size of a case, which is too small
+   * for a wall poster. That small image is still used when the title's details
+   * cannot be downloaded, such as when the server has not built them yet.
    *
    * TODO: Warning: This docstring was AI generated.
    */
@@ -2632,11 +2635,14 @@ export class VideoStore {
     const full = this.fullPosters
     let source = title.image
     let isPoster = title.isPoster
-    if (full) {
-      const detail = await fetchTitleDetail(title.id, this.metadata)
+    if (full || typeof title.image === "string") {
+      const detail = await fetchTitleDetail(title.id, this.metadata).catch(
+        () => null,
+      )
       if (this.disposed) return
-      const posterImage = detail.poster ?? (title.isPoster ? title.image : null)
-      source = posterImage ?? detail.backdrop ?? title.image
+      const posterImage =
+        detail?.poster ?? (title.isPoster ? title.image : null)
+      source = posterImage ?? detail?.backdrop ?? title.image
       isPoster = Boolean(posterImage)
     }
     if (!source) return

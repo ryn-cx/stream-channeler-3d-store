@@ -41,6 +41,31 @@ export type StoreStockTitle = {
   trailer_url?: string | null
 }
 
+// A title of a 3D store. A store downloads every title at once, so each title has
+// one kind of metadata and only the URL of each image at the size of a case.
+export type StoreShelfTitle = {
+  id: string
+  tmdb_title_id: string | null
+  name: string | null
+  year: number | null
+  media_type: string | null
+  languages: string[]
+  genres: string[]
+  image_url: string | null
+  logo_url: string | null
+  is_poster: boolean
+  tmdb_score: number | null
+  tmdb_popularity: number | null
+  imdb_score: number | null
+  imdb_popularity_rank: number | null
+  original_language: string | null
+  subtitle_languages: string[]
+  season_count: number
+  episode_count: number
+  release_date: string | null
+  trailer_url: string | null
+}
+
 export type StoreTitleDetailInformation = {
   name: string | null
   year: number | null

@@ -18,8 +18,9 @@ export type StoreTitle = {
   originalLanguage: string | null
   languages: string[]
   subtitleLanguages: string[]
-  image: StoreImage | null
-  logo?: StoreImage | null
+  // The titles of a 3D store have only the URL of the image at the size of a case.
+  image: StoreImage | string | null
+  logo?: StoreImage | string | null
   isPoster: boolean
   genres: string[]
   episodeCount: number

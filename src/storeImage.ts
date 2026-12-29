@@ -46,12 +46,13 @@ const fetchImage = async (location: URL) => {
 // TODO: Validate
 /**
  * Load a store image at the size, sharing one load per URL and forgetting
- * failed loads so they can be retried.
+ * failed loads so they can be retried. An image that is only a URL has one size
+ * and is loaded from that URL.
  *
  * TODO: Warning: This docstring was AI generated.
  */
 export const loadStoreImage = async (
-  image: StoreImage | null | undefined,
+  image: StoreImage | string | null | undefined,
   size: "w154" | "w300" | "w780",
 ) => {
   const source = storeBackend().storeImageUrl(image, size)

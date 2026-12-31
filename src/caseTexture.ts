@@ -322,7 +322,9 @@ export const createCaseCanvas = (
   const canvas = document.createElement("canvas")
   canvas.width = Math.round((frontOnly ? 168 : 256) * scale)
   canvas.height = Math.round((frontOnly ? 224 : 256) * scale)
-  const context = canvas.getContext("2d")
+  // The store reads the pixels of every cover back to copy them into its
+  // texture arrays, which is slow on a canvas kept on the graphics card.
+  const context = canvas.getContext("2d", { willReadFrequently: true })
   if (!context) return canvas
   context.scale(scale, scale)
   const hue = hashHue(title.id)

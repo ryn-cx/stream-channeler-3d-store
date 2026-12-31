@@ -1,5 +1,6 @@
 // TODO: Validate
 import * as THREE from "three"
+import { DynamicLighting } from "three/addons/lighting/DynamicLighting.js"
 import { WoodNodeMaterial } from "three/addons/materials/WoodNodeMaterial.js"
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js"
 import {
@@ -287,6 +288,10 @@ export class VideoStore {
     this.slotWidth = 1.72 / bay
 
     this.renderer = new WebGPURenderer({ antialias: true })
+    // Loop over the lights in the shaders instead of writing every light out
+    // in each one, so the shaders compile faster and stay the same when the
+    // number of lit lamps changes.
+    this.renderer.lighting = new DynamicLighting({ maxPointLights: 64 })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.setSize(container.clientWidth, container.clientHeight)
     this.renderer.sortObjects = false

@@ -252,7 +252,7 @@ export function StoreScreen({
     store.setOutdoorLights(design.outdoor)
     store.setAskew(design.askew)
     store.setRain(design.rain ? design.rainDrops : 0, design.rainSpeed)
-    store.setFps(design.fps)
+    store.setInspector(design.inspector)
     store.setAutoLoadImages(design.autoLoadImages)
     store.setImageLogos(design.imageLogos)
     store.setPullOut(design.pullOut, design.condensedPullOut)

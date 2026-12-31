@@ -1334,9 +1334,9 @@ export function StoreFilterPanel({
               onChange={(fullPosters) => onDesign({ ...design, fullPosters })}
             />
             <Toggle
-              label="Show FPS counter"
-              checked={design.fps}
-              onChange={(fps) => onDesign({ ...design, fps })}
+              label="Show renderer inspector"
+              checked={design.inspector}
+              onChange={(inspector) => onDesign({ ...design, inspector })}
             />
             <Toggle
               label="Play trailers automatically"

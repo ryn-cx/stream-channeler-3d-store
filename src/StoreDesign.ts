@@ -15,7 +15,7 @@ export type StoreDesign = {
   rainDrops: number
   rainSpeed: number
   rain: boolean
-  fps: boolean
+  inspector: boolean
   autoplayTrailers: boolean
   autoLoadImages: boolean
   imageLogos: boolean
@@ -62,7 +62,7 @@ export const defaultDesign: StoreDesign = {
   rainDrops: 12000,
   rainSpeed: 8,
   rain: true,
-  fps: false,
+  inspector: false,
   autoplayTrailers: false,
   autoLoadImages: false,
   imageLogos: true,

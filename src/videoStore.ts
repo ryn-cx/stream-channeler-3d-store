@@ -13,7 +13,7 @@ import {
   uv,
   varying,
 } from "three/tsl"
-import { WebGPURenderer } from "three/webgpu"
+import { InspectorBase, WebGPURenderer } from "three/webgpu"
 import {
   compareGenres,
   createAisleSignTexture,
@@ -35,7 +35,6 @@ import {
 import { CoverDownloadQueue } from "./coverDownloadQueue"
 import { Outdoors } from "./outdoors"
 import { PlayerMovement } from "./playerMovement"
-import { StatsOverlay } from "./statsOverlay"
 import { loadStoreImage } from "./storeImage"
 import {
   type AisleSign,
@@ -112,6 +111,7 @@ export class VideoStore {
   private genreStarts: Array<{ genre: string; slot: Slot; run: number }> = []
   private animationHandle = 0
   private disposed = false
+  private inspectorShown = false
   private storeSigns: THREE.Mesh[] = []
   private runs: ShelfRun[] = []
   private aisleSigns: AisleSign[] = []
@@ -266,11 +266,10 @@ export class VideoStore {
   private coverDownloadQueue: CoverDownloadQueue
   private playerMovement: PlayerMovement
   private metadata: StoreMetadata = "tmdb"
-  private statsOverlay: StatsOverlay
 
   // TODO: Validate
   /**
-   * Create the renderer, camera, controls, and stats panels in the container,
+   * Create the renderer, camera, and controls in the container,
    * build the store, and start compiling its shaders.
    *
    * TODO: Warning: This docstring was AI generated.
@@ -297,11 +296,9 @@ export class VideoStore {
     this.renderer.sortObjects = false
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1
-    this.renderer.info.autoReset = false
     this.tvTrailerPlayer.mount(container)
     this.renderer.domElement.style.position = "relative"
     container.appendChild(this.renderer.domElement)
-    this.statsOverlay = new StatsOverlay(container)
 
     this.scene.background = new THREE.Color(0x07070b)
 
@@ -3199,12 +3196,22 @@ export class VideoStore {
 
   // TODO: Validate
   /**
-   * Show or hide the stats panel.
+   * Show or hide the Three.js inspector, which reports the time each frame
+   * takes on the graphics card. The inspector's code is only downloaded the
+   * first time it is shown, and it slows the store down while it is shown.
    *
    * TODO: Warning: This docstring was AI generated.
    */
-  setFps(visible: boolean) {
-    this.statsOverlay.setVisible(visible)
+  async setInspector(visible: boolean) {
+    if (visible === this.inspectorShown) return
+    this.inspectorShown = visible
+    if (!visible) {
+      this.renderer.inspector = new InspectorBase()
+      return
+    }
+    const { Inspector } = await import("three/addons/inspector/Inspector.js")
+    if (this.disposed || !this.inspectorShown) return
+    this.renderer.inspector = new Inspector()
   }
 
   // TODO: Validate
@@ -3898,7 +3905,6 @@ export class VideoStore {
   private tick = () => {
     if (this.disposed) return
     this.animationHandle = requestAnimationFrame(this.tick)
-    this.statsOverlay.countFrame()
     const rawDelta = this.clock.getDelta()
     if (rawDelta > 0.03) {
       console.warn(`[store] frame gap ${(rawDelta * 1000).toFixed(1)} ms`)
@@ -3934,37 +3940,8 @@ export class VideoStore {
     this.timed("mountQueued", () => this.mountQueued())
     this.timed("paintCovers", () => this.coverDownloadQueue.paintCovers())
     this.timed("flushCovers", () => this.flushCovers())
-    this.renderer.info.reset()
     this.timed("render", () => this.renderer.render(this.scene, this.camera))
     this.tvTrailerPlayer.render(this.camera)
-    this.statsOverlay.showFrameDetails(
-      this.renderer.info.render.drawCalls,
-      () => this.pointedReadout(),
-    )
-  }
-
-  // TODO: Validate
-  /**
-   * Return the distance to whatever is under the crosshair within 20 meters as
-   * text, or null when nothing is hit.
-   *
-   * TODO: Warning: This docstring was AI generated.
-   */
-  private pointedReadout() {
-    this.raycaster.setFromCamera(this.pickScreenPoint.set(0, 0), this.camera)
-    this.raycaster.far = 20
-    const hit = this.raycaster.intersectObjects(
-      [...this.pickTargets(20), ...this.shelves],
-      false,
-    )[0]
-    if (!hit) return null
-    if (this.shelves.includes(hit.object as THREE.InstancedMesh)) {
-      return `${hit.distance.toFixed(2)} m`
-    }
-    const distance = hit.object
-      .getWorldPosition(this.scratch)
-      .distanceTo(this.camera.position)
-    return `${distance.toFixed(2)} m`
   }
 
   // TODO: Validate
@@ -4345,6 +4322,5 @@ export class VideoStore {
     this.renderer.domElement.remove()
     this.tvRoom?.dispose()
     this.tvTrailerPlayer.dispose()
-    this.statsOverlay.dispose()
   }
 }
